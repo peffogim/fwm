@@ -1,0 +1,4 @@
+#!/bin/bash
+DISPLAY=:1 ./gwm &
+DISPLAY=:1 xterm &
+DISPLAY=:1 xterm &
