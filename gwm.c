@@ -1,5 +1,6 @@
 #include <X11/X.h>
 #include <X11/Xlib.h>
+#include <X11/Xutil.h>
 #include <X11/XKBlib.h>
 #include <X11/keysym.h>
 #include <stdbool.h>
@@ -9,10 +10,19 @@
 
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define MODMASK Mod1Mask
+#define MAXENTRY 30
 
 unsigned int pad = 30, hpad = 30;
 
 Display * dpy;
+
+Window client[MAXENTRY];
+unsigned int clientLen;
+
+struct monit
+{
+    unsigned int x, y, w, h;
+};
 
 struct args
 {
@@ -27,6 +37,86 @@ struct keyb
     void (*task)(struct args *arg);
     struct args arg;
 };
+
+static int handleXError(Display *d, XErrorEvent *e) {
+    if (e->error_code == BadWindow) {
+        return 0;
+    }
+    char buf[128];
+    XGetErrorText(d, e->error_code, buf, sizeof(buf));
+    fprintf(stderr, "X error: %s (req %d, res 0x%lx)\n",
+            buf, e->request_code, e->resourceid);
+    return 0;
+}
+
+// to remove struct input, this will be not callable by user by hand
+void tile(struct args *arg) 
+{
+    unsigned int w, h;
+
+    w = DisplayWidth(dpy, 0x0);
+    h = DisplayHeight(dpy, 0x0);
+
+    if(clientLen == 0 || (w / clientLen) < 1) return;
+
+    unsigned int cont = 0;
+
+    for(unsigned int i = 0; i <= w && cont < clientLen; i += (w / clientLen))
+    {
+
+        if(client[cont] == None) break;
+
+        //printf("%d\n", pad / 2 + i);
+        //printf("%d\n", hpad / 2);
+        //printf("%d\n", w / clientLen - pad);
+        //printf("%d\n", h - hpad);
+
+        XMoveResizeWindow(dpy, client[cont],
+                pad / 2 + i,
+                hpad / 2,
+                w / clientLen - pad,
+                h - hpad
+        );
+
+
+        //printf("i <= w, %d <= %d\n", i, w);
+        //printf("i < clientLen, %d < %d\n", cont - 1, clientLen);
+        //printf("null client[%d] ", cont);
+        //printf("%s", (client[cont] == None) ? "true\n" : "false\n");
+        //printf("%s", ((i + w / clientLen) <= w && cont < clientLen) ? "true\n\n" : "false\n\n");
+
+        cont++;
+    }
+}
+
+static void getAllClient()
+{
+    Window root = DefaultRootWindow(dpy);
+    Window root_return, parent_return, *wins = NULL;
+
+    unsigned int n = 0;
+    unsigned int len = 0;
+
+    XQueryTree(dpy, root, &root_return, &parent_return, &wins, &n);
+
+    for(unsigned int i = 0; i < n && len < MAXENTRY; i++) 
+    {
+        XWindowAttributes a;
+        if(XGetWindowAttributes(dpy, wins[i], &a) &&
+                !a.override_redirect && a.class == InputOutput &&
+                a.map_state == IsViewable
+          )
+        {
+            client[len++] = wins[i];
+        }
+    }
+
+    for(int i = len; i < MAXENTRY; i++) client[i] = None;
+    clientLen = len;
+
+    if(wins) XFree(wins);
+}
+
 
 static bool supportDelete(Display *dpy, Window win, Atom wm_delete_window) 
 {
@@ -74,6 +164,7 @@ void closeWin(struct args *arg)
         XDestroyWindow(dpy, subwin);
     }
 
+
     XFlush(dpy);
 }
 
@@ -119,6 +210,8 @@ int main(void)
     XEvent ev;
 
     if(!(dpy = XOpenDisplay(0x0))) return 1;
+    XSelectInput(dpy, DefaultRootWindow(dpy), SubstructureNotifyMask);
+    XSetErrorHandler(handleXError);
     
     // kill the exited son
     signal(SIGCHLD, SIG_IGN);
@@ -128,8 +221,11 @@ int main(void)
     {
         { XKeysymToKeycode(dpy, XStringToKeysym("q")), MODMASK|ShiftMask, closeWin, { .win = None, .av = NULL } },
         { XKeysymToKeycode(dpy, XStringToKeysym("f")), MODMASK, winFullSize, { .win = None, .av = NULL } },
-        { XKeysymToKeycode(dpy, XStringToKeysym("d")), MODMASK|ShiftMask, spawn, 
+        { XKeysymToKeycode(dpy, XStringToKeysym("d")), MODMASK, spawn, 
             { .win = None, .av = (char *[]){"dmenu_run", NULL} } 
+        },
+        { XKeysymToKeycode(dpy, XStringToKeysym("t")), MODMASK, tile, 
+            { .win = None, .av = NULL } 
         },
     };
 
@@ -148,11 +244,26 @@ int main(void)
             ButtonPressMask|ButtonReleaseMask|PointerMotionMask, GrabModeAsync, GrabModeAsync, None, None);
 
     start.subwindow = None;
+
     for(;;)
     {
         XNextEvent(dpy, &ev);
 
-        if(ev.type == KeyPress)
+
+        switch (ev.type) 
+        {
+            case MapNotify:
+            case UnmapNotify:
+            case DestroyNotify:
+            case ReparentNotify:
+                getAllClient();
+                break;
+        }
+
+        if(ev.type == CreateNotify)
+        {
+        }
+        else if(ev.type == KeyPress)
         {
             // loop on declared keys
             unsigned int cleanState = ev.xkey.state & ~(Mod2Mask | LockMask);
@@ -173,6 +284,7 @@ int main(void)
             if(ev.xbutton.button == 1)
             {
                 XRaiseWindow(dpy, ev.xbutton.subwindow);
+                XSetInputFocus(dpy, ev.xbutton.subwindow, RevertToPointerRoot, CurrentTime);
             }
 
             XGetWindowAttributes(dpy, ev.xbutton.subwindow, &attr);
@@ -200,5 +312,13 @@ int main(void)
 
             start.subwindow = None;
         }
+
+        //printf("\n\n");
+        //for(int i = 0; i < clientLen; i++)
+        //{
+        //    if(client[i] == None) printf("null");
+        //    else printf("%d\n", (int)client[i]);
+        //}
+        //printf("%d\n", clientLen);
     }
 }
