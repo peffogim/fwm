@@ -13,7 +13,9 @@
 #define MODMASK Mod1Mask
 #define MAXENTRY 30
 
-unsigned int pad = 30, hpad = 30;
+unsigned int pad = 10, hpad = 30;
+
+unsigned int masterPad = 0;
 
 Display * dpy;
 
@@ -34,6 +36,7 @@ struct args
 {
     Window win;
     char **av;
+    unsigned int step;
 };
 
 struct keyb
@@ -72,9 +75,7 @@ static void getMonitor(struct monit list[], unsigned int *listLen)
 }
 
 static int handleXError(Display *d, XErrorEvent *e) {
-    if (e->error_code == BadWindow) {
-        return 0;
-    }
+    if (e->error_code == BadWindow) return 0;
     char buf[128];
     XGetErrorText(d, e->error_code, buf, sizeof(buf));
     fprintf(stderr, "X error: %s (req %d, res 0x%lx)\n",
@@ -91,11 +92,11 @@ void tile(struct args *arg)
     w = DisplayWidth(dpy, 0x0);
     h = DisplayHeight(dpy, 0x0);
 
-    if(clientLen == 0 || (w / clientLen) < 1) return;
+    if(clientLen == 0 || ((w - masterPad) / clientLen) < 1) return;
 
     unsigned int cont = 0;
 
-    for(unsigned int i = 0; i <= w && cont < clientLen; i += (w / clientLen))
+    for(unsigned int i = 0; i <= w && cont < clientLen; i += ((w - masterPad) / clientLen))
     {
 
         if(client[cont] == None) break;
@@ -105,13 +106,22 @@ void tile(struct args *arg)
         //printf("%d\n", w / clientLen - pad);
         //printf("%d\n", h - hpad);
 
+        int widthclient;
+
+        if(cont == clientLen - 1)
+        {
+            widthclient = w - i - pad;
+        }else
+        {
+            widthclient = (w - masterPad) / clientLen - pad;
+        }
+
         XMoveResizeWindow(dpy, client[cont],
                 pad / 2 + i,
                 hpad / 2,
-                w / clientLen - pad,
+                widthclient,
                 h - hpad
         );
-
 
         //printf("i <= w, %d <= %d\n", i, w);
         //printf("i < clientLen, %d < %d\n", cont - 1, clientLen);
@@ -121,6 +131,18 @@ void tile(struct args *arg)
 
         cont++;
     }
+}
+
+// TODO, add input selmon ref, then here use it the w of selmon
+// this func, do not load the wm to handle the overlap of the clients
+void resize(struct args *arg)
+{
+    unsigned int w = DisplayWidth(dpy, 0x0);
+
+    masterPad += arg->step;
+
+    // monitor
+    tile(arg);
 }
 
 static void getAllClient(Window cls[MAXENTRY], unsigned int *clsLen)
@@ -256,11 +278,18 @@ int main(void)
     {
         { XKeysymToKeycode(dpy, XStringToKeysym("q")), MODMASK|ShiftMask, closeWin, { .win = None, .av = NULL } },
         { XKeysymToKeycode(dpy, XStringToKeysym("f")), MODMASK, winFullSize, { .win = None, .av = NULL } },
+
         { XKeysymToKeycode(dpy, XStringToKeysym("d")), MODMASK, spawn, 
             { .win = None, .av = (char *[]){"dmenu_run", NULL} } 
         },
         { XKeysymToKeycode(dpy, XStringToKeysym("t")), MODMASK, tile, 
             { .win = None, .av = NULL } 
+        },
+        { XKeysymToKeycode(dpy, XStringToKeysym("j")), MODMASK, resize, 
+            { .win = None, .av = NULL, .step = +30} 
+        },
+        { XKeysymToKeycode(dpy, XStringToKeysym("k")), MODMASK, resize, 
+            { .win = None, .av = NULL, .step = -30} 
         },
     };
 
