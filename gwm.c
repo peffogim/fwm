@@ -3,6 +3,7 @@
 #include <X11/Xutil.h>
 #include <X11/XKBlib.h>
 #include <X11/keysym.h>
+#include <X11/extensions/Xinerama.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -21,8 +22,13 @@ unsigned int clientLen;
 
 struct monit
 {
+    unsigned int id;
     unsigned int x, y, w, h;
 };
+
+struct monit mon[MAXENTRY];
+struct monit *selmon;
+unsigned int monLen;
 
 struct args
 {
@@ -38,6 +44,33 @@ struct keyb
     struct args arg;
 };
 
+// TODO add, a func to find the active monitor
+// getActiveMon, will find first the Window with focus then will
+// check where the win is
+
+static void getMonitor(struct monit list[], unsigned int *listLen)
+{
+    int event_base, error_base;
+    if(XineramaQueryExtension(dpy, &event_base, &error_base) && XineramaIsActive(dpy)) 
+    {
+        int count = 0;
+        XineramaScreenInfo *screens = XineramaQueryScreens(dpy, &count);
+        if(screens) 
+        {
+            for(int i = 0; i < count; i++) 
+            {
+                list[i].id = screens[i].screen_number;
+                list[i].w = screens[i].width;
+                list[i].h = screens[i].height;
+                list[i].x = screens[i].x_org;
+                list[i].y = screens[i].y_org;
+            }
+            *listLen = count;
+            XFree(screens);
+        }
+    }
+}
+
 static int handleXError(Display *d, XErrorEvent *e) {
     if (e->error_code == BadWindow) {
         return 0;
@@ -50,6 +83,7 @@ static int handleXError(Display *d, XErrorEvent *e) {
 }
 
 // to remove struct input, this will be not callable by user by hand
+// TODO, add input selmon ref, then here use it the x and y, to add for move
 void tile(struct args *arg) 
 {
     unsigned int w, h;
@@ -89,7 +123,7 @@ void tile(struct args *arg)
     }
 }
 
-static void getAllClient()
+static void getAllClient(Window cls[MAXENTRY], unsigned int *clsLen)
 {
     Window root = DefaultRootWindow(dpy);
     Window root_return, parent_return, *wins = NULL;
@@ -107,12 +141,12 @@ static void getAllClient()
                 a.map_state == IsViewable
           )
         {
-            client[len++] = wins[i];
+            cls[len++] = wins[i];
         }
     }
 
-    for(int i = len; i < MAXENTRY; i++) client[i] = None;
-    clientLen = len;
+    for(int i = len; i < MAXENTRY; i++) cls[i] = None;
+    *clsLen = len;
 
     if(wins) XFree(wins);
 }
@@ -168,6 +202,7 @@ void closeWin(struct args *arg)
     XFlush(dpy);
 }
 
+// TODO, add input selmon ref, then here use it the x and y, to add for move
 void winFullSize(struct args *arg)
 {
     Window subwin = arg->win;
@@ -245,6 +280,7 @@ int main(void)
 
     start.subwindow = None;
 
+    getMonitor(mon, &monLen);
     for(;;)
     {
         XNextEvent(dpy, &ev);
@@ -256,7 +292,7 @@ int main(void)
             case UnmapNotify:
             case DestroyNotify:
             case ReparentNotify:
-                getAllClient();
+                getAllClient(client, &clientLen);
                 break;
         }
 
@@ -320,5 +356,12 @@ int main(void)
         //    else printf("%d\n", (int)client[i]);
         //}
         //printf("%d\n", clientLen);
+        
+        //printf("\n\n");
+        //for(int i = 0; i < monLen; i++)
+        //{
+        //    printf("w(%d), h(%d)", mon[i].w, mon[i].h);
+        //}
+        //printf("%d\n\n", monLen);
     }
 }

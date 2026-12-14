@@ -1,5 +1,5 @@
 CC = gcc
-FLAG = -Wall -Wextra -lX11
+FLAG = -Wall -Wextra -lX11 -lXinerama
 SRC = gwm.c
 DEST = gwm
 
