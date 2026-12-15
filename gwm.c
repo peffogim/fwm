@@ -16,12 +16,13 @@
 
 #define TILE 1
 #define MONOCLE 2
+#define FLOATING 3
 
 int mode = 0;
 
 unsigned int pad = 10, hpad = 30;
 
-unsigned int masterPad = 0;
+int masterPad = 0;
 
 Display * dpy;
 
@@ -33,6 +34,8 @@ struct monit
     unsigned int id;
     int x, y;
     unsigned int w, h;
+
+    int idxCurrClient;
 };
 
 struct monit mon[MAXENTRY];
@@ -43,7 +46,7 @@ struct args
 {
     Window win;
     char **av;
-    unsigned int step;
+    int step;
 };
 
 struct keyb
@@ -125,16 +128,16 @@ static void updateSelmon()
     int tempx = x + (int)(w / 2 + border_width);
     int tempy = y + (int)(h / 2 + border_width);
 
-    printf("\n\n");
+    //printf("\n\n");
     for (unsigned int i = 0; i < monLen; i++) 
     {
-        printf("checking se finestra con x(%d) y(%d) appartiene a monitor con x(%d) y(%d) e w(%d) h(%d)\n", 
-                tempx, tempy, mon[i].x, mon[i].y, mon[i].x + mon[i].w, mon[i].y + mon[i].h);
+       //printf("checking se finestra con x(%d) y(%d) appartiene a monitor con x(%d) y(%d) e w(%d) h(%d)\n", 
+       //         tempx, tempy, mon[i].x, mon[i].y, mon[i].x + mon[i].w, mon[i].y + mon[i].h);
 
         if (tempx >= mon[i].x && tempx < mon[i].x + (int)mon[i].w &&
                 tempy >= mon[i].y && tempy < mon[i].y + (int)mon[i].h) 
         {
-        printf("finestra appartiene a monitor con indice(%d)\n", i);
+        //printf("finestra appartiene a monitor con indice(%d)\n", i);
 
             selmon = &mon[i];
             break;
@@ -163,6 +166,11 @@ static void getMonitor(struct monit list[], unsigned int *listLen)
             XFree(screens);
         }
     }
+
+    for(unsigned int i = 0; i < *listLen; i++)
+    {
+        list[i].idxCurrClient = 0;
+    }
 }
 
 static int handleXError(Display *d, XErrorEvent *e) {
@@ -172,6 +180,19 @@ static int handleXError(Display *d, XErrorEvent *e) {
     fprintf(stderr, "X error: %s (req %d, res 0x%lx)\n",
             buf, e->request_code, e->resourceid);
     return 0;
+}
+
+static void clientInMon(Window locclient[MAXENTRY], unsigned int *locclientLen, struct monit mon)
+{
+    *locclientLen = 0;
+
+    for(unsigned int i = 0; i < clientLen; i++)
+    {
+        if(winInMon(client[i], mon))
+        {
+            locclient[(*locclientLen)++] = client[i];
+        }
+    }
 }
 
 void tile(struct args *arg) 
@@ -186,13 +207,7 @@ void tile(struct args *arg)
     Window locclient[MAXENTRY];
     unsigned int locclientLen = 0;
 
-    for(unsigned int i = 0; i < clientLen; i++)
-    {
-        if(winInMon(client[i], *selmon))
-        {
-            locclient[locclientLen++] = client[i];
-        }
-    }
+    clientInMon(locclient, &locclientLen, *selmon);
 
     w = selmon->w;
     h = selmon->h;
@@ -297,13 +312,71 @@ static bool supportDelete(Display *dpy, Window win, Atom wm_delete_window)
     return supported;
 }
 
+void monocle(struct args *arg)
+{
+    mode = MONOCLE;
+
+    if (!selmon || monLen == 0) return;
+
+    updateSelmon();
+    Window subwin = getFocusedWindow();
+    if(subwin == None || subwin == DefaultRootWindow(dpy)) return;
+
+    XMoveResizeWindow(dpy, subwin, selmon->x + pad / 2, selmon->y + hpad / 2, selmon->w - pad, selmon->h - hpad);
+    XRaiseWindow(dpy, subwin);
+}
+
+
+void moveFocus(struct args *arg)
+{
+    updateSelmon();
+
+    Window locclient[MAXENTRY];
+    unsigned int locclientLen;
+    clientInMon(locclient, &locclientLen, *selmon);
+
+    if (locclientLen == 0) return;
+
+    int n = (int)locclientLen;
+    selmon->idxCurrClient = (selmon->idxCurrClient + arg->step + n) % n;
+
+    //printf("\n\nselmon->idxCurrClient %d\n\n", selmon->idxCurrClient);
+
+    XSetInputFocus(dpy, locclient[selmon->idxCurrClient], RevertToPointerRoot, CurrentTime);
+
+    if(mode == MONOCLE) monocle(NULL);
+
+}
+
 void closeWin(struct args *arg)
 {
-    Window subwin = arg->win;
+
+    Window locclient[MAXENTRY];
+    unsigned int locclientLen;
+
+    getAllClient(locclient, &locclientLen);
+    clientInMon(locclient, &locclientLen, *selmon);
+
+    int newFocus = 0;
+
+    if(locclientLen > 1)
+    {
+        int n = (int)locclientLen;
+        selmon->idxCurrClient = selmon->idxCurrClient % n;
+
+    }
+
+    XSetInputFocus(dpy, locclient[newFocus], RevertToPointerRoot, CurrentTime);
+
+
+    Window subwin = getFocusedWindow();
     if(subwin == None || subwin == DefaultRootWindow(dpy)) return;
+
+    printf("\n\n getFocusedWindow(%d)", (int)subwin);
 
     Atom wm_protocols = XInternAtom(dpy, "WM_PROTOCOLS", False);
     Atom wm_delete_window = XInternAtom(dpy, "WM_DELETE_WINDOW", False);
+
 
     if(supportDelete(dpy, subwin, wm_delete_window))
     {
@@ -323,19 +396,6 @@ void closeWin(struct args *arg)
 
 
     XFlush(dpy);
-}
-
-void monocle(struct args *arg)
-{
-    mode = MONOCLE;
-
-    if (!selmon || monLen == 0) return;
-
-    updateSelmon();
-    Window subwin = arg->win;
-    if(subwin == None || subwin == DefaultRootWindow(dpy)) return;
-
-    XMoveResizeWindow(dpy, subwin, selmon->x + pad / 2, selmon->y + hpad / 2, selmon->w - pad, selmon->h - hpad);
 }
 
 void spawn(struct args *arg)
@@ -385,7 +445,7 @@ int main(void)
         },
         // terminal dec
         { XKeysymToKeycode(dpy, XStringToKeysym("Return")), MODMASK, spawn, 
-            { .win = None, .av = (char *[]){"alacritty", NULL} } 
+            { .win = None, .av = (char *[]){"xterm", NULL} } 
         },
 
         // tiling and resize
@@ -397,6 +457,14 @@ int main(void)
         },
         { XKeysymToKeycode(dpy, XStringToKeysym("k")), MODMASK, resize, 
             { .win = None, .av = NULL, .step = -30} 
+        },
+
+        // move focus
+        { XKeysymToKeycode(dpy, XStringToKeysym("h")), MODMASK, moveFocus, 
+            { .win = None, .av = NULL, .step = -1 } 
+        },
+        { XKeysymToKeycode(dpy, XStringToKeysym("l")), MODMASK, moveFocus, 
+            { .win = None, .av = NULL, .step = +1 } 
         },
     };
 
@@ -440,7 +508,8 @@ int main(void)
             case MapNotify:
             case UnmapNotify:
             case DestroyNotify:
-                tile(NULL);
+                if (mode == TILE || mode == 0) tile(NULL);
+                else if (mode == MONOCLE) monocle(NULL);
                 break;
         }
 
@@ -477,6 +546,8 @@ int main(void)
             // calculate the new dimension, if we were pressing
             // button1 otherwise the new pose
 
+            mode = FLOATING;
+
             int xdiff = ev.xmotion.x_root - start.x_root;
             int ydiff = ev.xmotion.y_root - start.y_root;
             XMoveResizeWindow(dpy, start.subwindow,
@@ -502,14 +573,14 @@ int main(void)
         //}
         //printf("%d\n", clientLen);
         
-        printf("\n\n");
-        for(unsigned int i = 0; i < monLen; i++)
-        {
-            printf("monitor con x(%d) y(%d), indice %d\n", mon[i].x, mon[i].y, i);
-            printf("monitor con puntatore(%p), indice %d\n", &mon[i], i);
-        }
-        printf("%d\n", monLen);
-        printf("puntatore monitor attivo(%p)\n\n", selmon);
+        //printf("\n\n");
+        //for(unsigned int i = 0; i < monLen; i++)
+        //{
+        //    printf("monitor con x(%d) y(%d), indice %d\n", mon[i].x, mon[i].y, i);
+        //    printf("monitor con puntatore(%p), indice %d\n", &mon[i], i);
+        //}
+        //printf("%d\n", monLen);
+        //printf("puntatore monitor attivo(%p)\n\n", selmon);
 
     }
 }
