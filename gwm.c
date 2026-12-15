@@ -3,6 +3,7 @@
 #include <X11/Xutil.h>
 #include <X11/XKBlib.h>
 #include <X11/keysym.h>
+#include <signal.h>
 #include <X11/extensions/Xinerama.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -25,7 +26,8 @@ unsigned int clientLen;
 struct monit
 {
     unsigned int id;
-    unsigned int x, y, w, h;
+    int x, y;
+    unsigned int w, h;
 };
 
 struct monit mon[MAXENTRY];
@@ -47,9 +49,78 @@ struct keyb
     struct args arg;
 };
 
-// TODO add, a func to find the active monitor
-// getActiveMon, will find first the Window with focus then will
-// check where the win is
+static Window topLevelOf(Window w) 
+{
+    Window root = DefaultRootWindow(dpy);
+    Window rootR = None;
+
+    if (w == None || w == PointerRoot || w == root) return None;
+
+    Window parent = None;
+    Window *children = NULL;
+    unsigned int nchildren = 0;
+
+    while (w != root && XQueryTree(dpy, w, &rootR, &parent, &children, &nchildren) != 0) 
+    {
+        if (children) 
+        {
+            XFree(children);
+            children = NULL;
+        }
+        if (parent == root || parent == None) return w;
+        w = parent;
+    }
+
+    return None;
+}
+
+Window getFocusedWindow() 
+{
+    Window focusWin = None;
+    int revert_to = 0;
+    XGetInputFocus(dpy, &focusWin, &revert_to);
+
+    Window root = DefaultRootWindow(dpy);
+
+    if (focusWin == None || focusWin == PointerRoot) return None;
+    if (focusWin == root) return root;
+
+    return topLevelOf(focusWin);
+}
+
+static void updateSelmon()
+{
+    Window focusWin = getFocusedWindow();
+    Window root; 
+
+    if (focusWin == None || focusWin == PointerRoot) return;
+
+    int x, y;
+    unsigned int w, h, border_width = 0, depth = 0;
+
+    if (!XGetGeometry(dpy, focusWin, &root, &x, &y, &w, &h, &border_width, &depth)) {
+        return;
+    }
+
+    int tempx = x + (int)(w / 2 + border_width);
+    int tempy = y + (int)(h / 2 + border_width);
+
+    printf("\n\n");
+    for (unsigned int i = 0; i < monLen; i++) 
+    {
+        printf("checking se finestra con x(%d) y(%d) appartiene a monitor con x(%d) y(%d) e w(%d) h(%d)\n", 
+                tempx, tempy, mon[i].x, mon[i].y, mon[i].x + mon[i].w, mon[i].y + mon[i].h);
+
+        if (tempx >= mon[i].x && tempx < mon[i].x + (int)mon[i].w &&
+                tempy >= mon[i].y && tempy < mon[i].y + (int)mon[i].h) 
+        {
+        printf("finestra appartiene a monitor con indice(%d)\n", i);
+
+            selmon = &mon[i];
+            break;
+        }
+    }
+}
 
 static void getMonitor(struct monit list[], unsigned int *listLen)
 {
@@ -83,8 +154,6 @@ static int handleXError(Display *d, XErrorEvent *e) {
     return 0;
 }
 
-// to remove struct input, this will be not callable by user by hand
-// TODO, add input selmon ref, then here use it the x and y, to add for move
 void tile(struct args *arg) 
 {
     unsigned int w, h;
@@ -117,8 +186,8 @@ void tile(struct args *arg)
         }
 
         XMoveResizeWindow(dpy, client[cont],
-                pad / 2 + i,
-                hpad / 2,
+                selmon->x + pad / 2 + i,
+                selmon->y + hpad / 2,
                 widthclient,
                 h - hpad
         );
@@ -133,12 +202,8 @@ void tile(struct args *arg)
     }
 }
 
-// TODO, add input selmon ref, then here use it the w of selmon
-// this func, do not load the wm to handle the overlap of the clients
 void resize(struct args *arg)
 {
-    unsigned int w = DisplayWidth(dpy, 0x0);
-
     masterPad += arg->step;
 
     // monitor
@@ -224,18 +289,12 @@ void closeWin(struct args *arg)
     XFlush(dpy);
 }
 
-// TODO, add input selmon ref, then here use it the x and y, to add for move
 void winFullSize(struct args *arg)
 {
     Window subwin = arg->win;
     if(subwin == None || subwin == DefaultRootWindow(dpy)) return;
 
-    unsigned int w, h;
-
-    w = DisplayWidth(dpy, 0x0);
-    h = DisplayHeight(dpy, 0x0);
-
-    XMoveResizeWindow(dpy, subwin, pad / 2, hpad / 2, w - pad, h - hpad);
+    XMoveResizeWindow(dpy, subwin, selmon->x + pad / 2, selmon->y + hpad / 2, selmon->w - pad, selmon->h - hpad);
 }
 
 void spawn(struct args *arg)
@@ -310,6 +369,8 @@ int main(void)
     start.subwindow = None;
 
     getMonitor(mon, &monLen);
+    if(monLen > 0) selmon = &mon[0];
+
     for(;;)
     {
         XNextEvent(dpy, &ev);
@@ -325,10 +386,16 @@ int main(void)
                 break;
         }
 
-        if(ev.type == CreateNotify)
+        switch (ev.type) 
         {
+            case MapNotify:
+            case UnmapNotify:
+            case DestroyNotify:
+                tile(NULL);
+                break;
         }
-        else if(ev.type == KeyPress)
+
+        if(ev.type == KeyPress)
         {
             // loop on declared keys
             unsigned int cleanState = ev.xkey.state & ~(Mod2Mask | LockMask);
@@ -386,11 +453,15 @@ int main(void)
         //}
         //printf("%d\n", clientLen);
         
-        //printf("\n\n");
-        //for(int i = 0; i < monLen; i++)
-        //{
-        //    printf("w(%d), h(%d)", mon[i].w, mon[i].h);
-        //}
-        //printf("%d\n\n", monLen);
+        updateSelmon();
+        printf("\n\n");
+        for(unsigned int i = 0; i < monLen; i++)
+        {
+            printf("monitor con x(%d) y(%d), indice %d\n", mon[i].x, mon[i].y, i);
+            printf("monitor con puntatore(%p), indice %d\n", &mon[i], i);
+        }
+        printf("%d\n", monLen);
+        printf("puntatore monitor attivo(%p)\n\n", selmon);
+
     }
 }
