@@ -14,6 +14,11 @@
 #define MODMASK Mod1Mask
 #define MAXENTRY 30
 
+#define TILE 1
+#define MONOCLE 2
+
+int mode = 0;
+
 unsigned int pad = 10, hpad = 30;
 
 unsigned int masterPad = 0;
@@ -88,6 +93,23 @@ Window getFocusedWindow()
     return topLevelOf(focusWin);
 }
 
+static bool winInMon(Window win, struct monit mon)
+{
+    Window root; 
+
+    if (win == None || win == PointerRoot) return false;
+
+    int x, y;
+    unsigned int w, h, border_width = 0, depth = 0;
+    
+    if (!XGetGeometry(dpy, win, &root, &x, &y, &w, &h, &border_width, &depth)) return false;
+
+    int tempx = x + (int)(w / 2);
+    int tempy = y + (int)(h / 2);
+
+    return (tempx >= mon.x && tempx < mon.x + (int)mon.w && tempy >= mon.y && tempy < mon.y + (int)mon.h);
+}
+
 static void updateSelmon()
 {
     Window focusWin = getFocusedWindow();
@@ -98,9 +120,7 @@ static void updateSelmon()
     int x, y;
     unsigned int w, h, border_width = 0, depth = 0;
 
-    if (!XGetGeometry(dpy, focusWin, &root, &x, &y, &w, &h, &border_width, &depth)) {
-        return;
-    }
+    if (!XGetGeometry(dpy, focusWin, &root, &x, &y, &w, &h, &border_width, &depth)) return;
 
     int tempx = x + (int)(w / 2 + border_width);
     int tempy = y + (int)(h / 2 + border_width);
@@ -156,19 +176,35 @@ static int handleXError(Display *d, XErrorEvent *e) {
 
 void tile(struct args *arg) 
 {
+    if (!selmon || monLen == 0) return;
+
+    mode = TILE;
+
+    updateSelmon();
     unsigned int w, h;
 
-    w = DisplayWidth(dpy, 0x0);
-    h = DisplayHeight(dpy, 0x0);
+    Window locclient[MAXENTRY];
+    unsigned int locclientLen = 0;
 
-    if(clientLen == 0 || ((w - masterPad) / clientLen) < 1) return;
+    for(unsigned int i = 0; i < clientLen; i++)
+    {
+        if(winInMon(client[i], *selmon))
+        {
+            locclient[locclientLen++] = client[i];
+        }
+    }
+
+    w = selmon->w;
+    h = selmon->h;
+
+    if(locclientLen == 0 || ((w - masterPad) / locclientLen) < 1) return;
 
     unsigned int cont = 0;
 
-    for(unsigned int i = 0; i <= w && cont < clientLen; i += ((w - masterPad) / clientLen))
+    for(unsigned int i = 0; i <= w && cont < locclientLen; i += ((w - masterPad) / locclientLen))
     {
 
-        if(client[cont] == None) break;
+        if(locclient[cont] == None) break;
 
         //printf("%d\n", pad / 2 + i);
         //printf("%d\n", hpad / 2);
@@ -177,15 +213,15 @@ void tile(struct args *arg)
 
         int widthclient;
 
-        if(cont == clientLen - 1)
+        if(cont == locclientLen - 1)
         {
             widthclient = w - i - pad;
         }else
         {
-            widthclient = (w - masterPad) / clientLen - pad;
+            widthclient = (w - masterPad) / locclientLen - pad;
         }
 
-        XMoveResizeWindow(dpy, client[cont],
+        XMoveResizeWindow(dpy, locclient[cont],
                 selmon->x + pad / 2 + i,
                 selmon->y + hpad / 2,
                 widthclient,
@@ -289,8 +325,13 @@ void closeWin(struct args *arg)
     XFlush(dpy);
 }
 
-void winFullSize(struct args *arg)
+void monocle(struct args *arg)
 {
+    mode = MONOCLE;
+
+    if (!selmon || monLen == 0) return;
+
+    updateSelmon();
     Window subwin = arg->win;
     if(subwin == None || subwin == DefaultRootWindow(dpy)) return;
 
@@ -336,11 +377,18 @@ int main(void)
     struct keyb keybs[] = 
     {
         { XKeysymToKeycode(dpy, XStringToKeysym("q")), MODMASK|ShiftMask, closeWin, { .win = None, .av = NULL } },
-        { XKeysymToKeycode(dpy, XStringToKeysym("f")), MODMASK, winFullSize, { .win = None, .av = NULL } },
+        { XKeysymToKeycode(dpy, XStringToKeysym("f")), MODMASK, monocle, { .win = None, .av = NULL } },
 
+        // finder dec
         { XKeysymToKeycode(dpy, XStringToKeysym("d")), MODMASK, spawn, 
             { .win = None, .av = (char *[]){"dmenu_run", NULL} } 
         },
+        // terminal dec
+        { XKeysymToKeycode(dpy, XStringToKeysym("Return")), MODMASK, spawn, 
+            { .win = None, .av = (char *[]){"alacritty", NULL} } 
+        },
+
+        // tiling and resize
         { XKeysymToKeycode(dpy, XStringToKeysym("t")), MODMASK, tile, 
             { .win = None, .av = NULL } 
         },
@@ -382,6 +430,7 @@ int main(void)
             case UnmapNotify:
             case DestroyNotify:
             case ReparentNotify:
+                updateSelmon();
                 getAllClient(client, &clientLen);
                 break;
         }
@@ -453,7 +502,6 @@ int main(void)
         //}
         //printf("%d\n", clientLen);
         
-        updateSelmon();
         printf("\n\n");
         for(unsigned int i = 0; i < monLen; i++)
         {
