@@ -350,35 +350,16 @@ void moveFocus(struct args *arg)
 
 void closeWin(struct args *arg)
 {
-
-    Window locclient[MAXENTRY];
-    unsigned int locclientLen;
-
-    getAllClient(locclient, &locclientLen);
-    clientInMon(locclient, &locclientLen, *selmon);
-
-    int newFocus = 0;
-
-    if(locclientLen > 1)
-    {
-        int n = (int)locclientLen;
-        selmon->idxCurrClient = selmon->idxCurrClient % n;
-
-    }
-
-    XSetInputFocus(dpy, locclient[newFocus], RevertToPointerRoot, CurrentTime);
-
+    if (!selmon) return;
+    updateSelmon();
 
     Window subwin = getFocusedWindow();
-    if(subwin == None || subwin == DefaultRootWindow(dpy)) return;
-
-    printf("\n\n getFocusedWindow(%d)", (int)subwin);
+    if (subwin == None || subwin == DefaultRootWindow(dpy)) return;
 
     Atom wm_protocols = XInternAtom(dpy, "WM_PROTOCOLS", False);
     Atom wm_delete_window = XInternAtom(dpy, "WM_DELETE_WINDOW", False);
 
-
-    if(supportDelete(dpy, subwin, wm_delete_window))
+    if (supportDelete(dpy, subwin, wm_delete_window))
     {
         XEvent msg = {0};
         msg.xclient.type = ClientMessage;
@@ -389,11 +370,25 @@ void closeWin(struct args *arg)
         msg.xclient.data.l[1] = CurrentTime;
 
         XSendEvent(dpy, subwin, False, NoEventMask, &msg);
-    }else
+    }
+    else
     {
         XDestroyWindow(dpy, subwin);
     }
 
+    Window locclient[MAXENTRY];
+    unsigned int locclientLen = 0;
+    clientInMon(locclient, &locclientLen, *selmon);
+
+    for (unsigned int i = 0; i < locclientLen; i++)
+    {
+        if (locclient[i] != subwin)
+        {
+            selmon->idxCurrClient = (int)i;
+            XSetInputFocus(dpy, locclient[i], RevertToPointerRoot, CurrentTime);
+            break;
+        }
+    }
 
     XFlush(dpy);
 }
