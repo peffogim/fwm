@@ -197,7 +197,7 @@ static void clientInMon(Window locclient[MAXENTRY], unsigned int *locclientLen, 
 
 void tile(struct args *arg) 
 {
-    if (!selmon || monLen == 0) return;
+    if (monLen == 0) return;
 
     mode = TILE;
 
@@ -316,7 +316,7 @@ void monocle(struct args *arg)
 {
     mode = MONOCLE;
 
-    if (!selmon || monLen == 0) return;
+    if (monLen == 0) return;
 
     updateSelmon();
     Window subwin = getFocusedWindow();
@@ -348,9 +348,43 @@ void moveFocus(struct args *arg)
 
 }
 
+void moveClient(struct args *arg)
+{
+    updateSelmon();
+
+    Window locclient[MAXENTRY];
+    unsigned int locclientLen;
+    clientInMon(locclient, &locclientLen, *selmon);
+
+    if (locclientLen == 0) return;
+
+    Window temp;
+
+    printf("changing\n");
+    for(int i = 0; i < locclientLen; i++) printf("locclient[i](%d)\n", (int)locclient[i]);
+    printf("\n");
+
+    int oldidx = selmon->idxCurrClient;
+
+    // c = a
+    // a = b
+    // b = c
+
+    int n = (int)locclientLen;
+    int newidx = selmon->idxCurrClient = (selmon->idxCurrClient + arg->step + n) % n;
+
+    temp = locclient[newidx];
+
+    locclient[newidx] = locclient[oldidx];
+    locclient[oldidx] = temp;
+
+    printf("changed\n");
+    for(int i = 0; i < locclientLen; i++) printf("locclient[i](%d)\n", (int)locclient[i]);
+    printf("\n");
+}
+
 void closeWin(struct args *arg)
 {
-    if (!selmon) return;
     updateSelmon();
 
     printf("\nprima di rompere selmon->idxCurrClient(%d)\n", selmon->idxCurrClient);
@@ -475,6 +509,14 @@ int main(void)
         { XKeysymToKeycode(dpy, XStringToKeysym("l")), MODMASK, moveFocus, 
             { .win = None, .av = NULL, .step = +1 } 
         },
+
+        // move focus
+        { XKeysymToKeycode(dpy, XStringToKeysym("h")), MODMASK|ShiftMask, moveClient, 
+            { .win = None, .av = NULL, .step = -1 } 
+        },
+        { XKeysymToKeycode(dpy, XStringToKeysym("l")), MODMASK|ShiftMask, moveClient, 
+            { .win = None, .av = NULL, .step = +1 } 
+        },
     };
 
     int kblen = sizeof(keybs) / sizeof(struct keyb);
@@ -494,7 +536,18 @@ int main(void)
     start.subwindow = None;
 
     getMonitor(mon, &monLen);
-    if(monLen > 0) selmon = &mon[0];
+    if(monLen > 0) 
+    {
+        selmon = &mon[0];
+        Window client[MAXENTRY];
+        unsigned int clientLen;
+        clientInMon(client, &clientLen, mon[0]);
+        if(clientLen > 0)
+        {
+            XSetInputFocus(dpy, ev.xbutton.subwindow, RevertToPointerRoot, CurrentTime);
+        }
+
+    }
 
     for(;;)
     {
@@ -515,6 +568,21 @@ int main(void)
         switch (ev.type) 
         {
             case MapNotify:
+                {
+                    XWindowAttributes wa;
+                    if (XGetWindowAttributes(dpy, ev.xmap.window, &wa) &&
+                            !wa.override_redirect &&
+                            wa.class == InputOutput &&
+                            wa.map_state == IsViewable)
+                    {
+                        if(selmon)
+                        {
+                            XMoveWindow(dpy, ev.xmap.window, selmon->x + pad, selmon->y + hpad);
+                        }
+                        XSetInputFocus(dpy, ev.xmap.window, RevertToPointerRoot, CurrentTime);
+                    }
+                    /* fall through */
+                }
             case UnmapNotify:
             case DestroyNotify:
                 if (mode == TILE || mode == 0) tile(NULL);
