@@ -34,8 +34,6 @@ struct monit
     unsigned int id;
     int x, y;
     unsigned int w, h;
-
-    int idxCurrClient;
 };
 
 struct monit mon[MAXENTRY];
@@ -165,11 +163,6 @@ static void getMonitor(struct monit list[], unsigned int *listLen)
             *listLen = count;
             XFree(screens);
         }
-    }
-
-    for(unsigned int i = 0; i < *listLen; i++)
-    {
-        list[i].idxCurrClient = 0;
     }
 }
 
@@ -337,12 +330,24 @@ void moveFocus(struct args *arg)
 
     if (locclientLen == 0) return;
 
+    Window focusWin = getFocusedWindow();
+    int idxCurrClient = 0;
+
+    for(unsigned int i = 0; i < locclientLen; i++)
+    {
+        if(locclient[i] == focusWin) 
+        {
+            idxCurrClient = i;
+            break;
+        }
+    }
+
     int n = (int)locclientLen;
-    selmon->idxCurrClient = (selmon->idxCurrClient + arg->step + n) % n;
+    idxCurrClient = (idxCurrClient + arg->step + n) % n;
 
     //printf("\n\nselmon->idxCurrClient %d\n\n", selmon->idxCurrClient);
 
-    XSetInputFocus(dpy, locclient[selmon->idxCurrClient], RevertToPointerRoot, CurrentTime);
+    XSetInputFocus(dpy, locclient[idxCurrClient], RevertToPointerRoot, CurrentTime);
 
     if(mode == MONOCLE) monocle(NULL);
 
@@ -358,36 +363,51 @@ void moveClient(struct args *arg)
 
     if (locclientLen == 0) return;
 
-    Window temp;
+    //printf("changing\n");
+    //for(int i = 0; i < locclientLen; i++) printf("locclient[i](%d)\n", (int)locclient[i]);
+    //printf("\n");
 
-    printf("changing\n");
-    for(int i = 0; i < locclientLen; i++) printf("locclient[i](%d)\n", (int)locclient[i]);
-    printf("\n");
+    Window focusWin = getFocusedWindow();
+    int idxCurrClient = 0;
 
-    int oldidx = selmon->idxCurrClient;
+    for(unsigned int i = 0; i < locclientLen; i++)
+    {
+        if(locclient[i] == focusWin) 
+        {
+            idxCurrClient = i;
+            break;
+        }
+    }
 
-    // c = a
-    // a = b
-    // b = c
+    int oldidx = idxCurrClient;
 
     int n = (int)locclientLen;
-    int newidx = selmon->idxCurrClient = (selmon->idxCurrClient + arg->step + n) % n;
+    int newidx = idxCurrClient = (idxCurrClient + arg->step + n) % n;
 
-    temp = locclient[newidx];
+    for(unsigned int i = 0; i < clientLen; i++)
+    {
+        if(client[i] == locclient[newidx])
+        {
+            client[i] = locclient[oldidx];
 
-    locclient[newidx] = locclient[oldidx];
-    locclient[oldidx] = temp;
+        }else if(client[i] == locclient[oldidx])
+        {
+            client[i] = locclient[newidx];
+        }
+    }
 
-    printf("changed\n");
-    for(int i = 0; i < locclientLen; i++) printf("locclient[i](%d)\n", (int)locclient[i]);
-    printf("\n");
+    //printf("changed\n");
+    //for(int i = 0; i < locclientLen; i++) printf("locclient[i](%d)\n", (int)locclient[i]);
+    //printf("\n");
+
+    if(mode == TILE) tile(NULL);
 }
 
 void closeWin(struct args *arg)
 {
     updateSelmon();
 
-    printf("\nprima di rompere selmon->idxCurrClient(%d)\n", selmon->idxCurrClient);
+    //printf("\nprima di rompere selmon->idxCurrClient(%d)\n", selmon->idxCurrClient);
 
     Window subwin = getFocusedWindow();
     if (subwin == None || subwin == DefaultRootWindow(dpy)) return;
@@ -421,22 +441,32 @@ void closeWin(struct args *arg)
         if (locclient[i] == subwin)
         {
             locclient[i] = locclient[locclientLen - 1];
+            break;
         }
     }
 
-    printf("\nmentre di rompere selmon->idxCurrClient(%d), locclientLen -1(%d)\n", selmon->idxCurrClient, locclientLen - 1);
+    //printf("\nmentre di rompere selmon->idxCurrClient(%d), locclientLen -1(%d)\n", selmon->idxCurrClient, locclientLen - 1);
+
+    Window focusWin = getFocusedWindow();
+    int idxCurrClient = 0;
+
+    for(unsigned int i = 0; i < locclientLen; i++)
+    {
+        if(locclient[i] == focusWin) 
+        {
+            idxCurrClient = i;
+            break;
+        }
+    }
 
     if(locclientLen > 1)
     {
-        selmon->idxCurrClient = selmon->idxCurrClient % ((int)locclientLen - 1);
+        idxCurrClient = idxCurrClient % ((int)locclientLen - 1);
+        XSetInputFocus(dpy, locclient[idxCurrClient], RevertToPointerRoot, CurrentTime);
     }else 
     {
-        selmon->idxCurrClient = 0;
+        idxCurrClient = 0;
     }
-
-    printf("\ndopo di rompere selmon->idxCurrClient(%d)\n", selmon->idxCurrClient);
-
-    XSetInputFocus(dpy, locclient[selmon->idxCurrClient], RevertToPointerRoot, CurrentTime);
 
     XFlush(dpy);
 }
@@ -535,18 +565,18 @@ int main(void)
 
     start.subwindow = None;
 
+    getAllClient(client, &clientLen);
     getMonitor(mon, &monLen);
-    if(monLen > 0) 
+    if (monLen > 0) 
     {
         selmon = &mon[0];
-        Window client[MAXENTRY];
-        unsigned int clientLen;
-        clientInMon(client, &clientLen, mon[0]);
-        if(clientLen > 0)
+        Window locclient[MAXENTRY];
+        unsigned int locclientLen = 0;
+        clientInMon(locclient, &locclientLen, mon[0]);
+        if (locclientLen > 0)
         {
-            XSetInputFocus(dpy, ev.xbutton.subwindow, RevertToPointerRoot, CurrentTime);
+            XSetInputFocus(dpy, locclient[0], RevertToPointerRoot, CurrentTime);
         }
-
     }
 
     for(;;)

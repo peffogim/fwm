@@ -1,7 +1,7 @@
 CC = gcc
 FLAG = -Wall -Wextra -lX11 -lXinerama
-SRC = gwm.c
-DEST = gwm
+SRC = fwm.c
+DEST = fwm
 
 all:
 	$(CC) $(FLAG) $(SRC) -o $(DEST)
