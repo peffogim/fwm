@@ -113,29 +113,32 @@ static bool winInMon(Window win, struct monit mon)
 
 static void updateSelmon()
 {
-    Window focusWin = getFocusedWindow();
-    Window root; 
+    int tempx = 0, tempy = 0;
+    int win_x = 0, win_y = 0;
+    unsigned int mask = 0;
+    Window root_return, child_return;
 
-    if (focusWin == None || focusWin == PointerRoot) return;
-
-    int x, y;
-    unsigned int w, h, border_width = 0, depth = 0;
-
-    if (!XGetGeometry(dpy, focusWin, &root, &x, &y, &w, &h, &border_width, &depth)) return;
-
-    int tempx = x + (int)(w / 2 + border_width);
-    int tempy = y + (int)(h / 2 + border_width);
+    if (XQueryPointer(dpy, DefaultRootWindow(dpy),
+                &root_return, &child_return,
+                &tempx, &tempy,
+                &win_x, &win_y,
+                &mask))
+    {
+        // x e y sono le coordinate assolute rispetto alla root window (intero schermo/Xinerama)
+        // win_x e win_y sono relative alla finestra passata (qui DefaultRootWindow, quindi uguali a x e y)
+        // child_return è la finestra figlia diretta sotto il cursore (se presente)
+    }
 
     //printf("\n\n");
     for (unsigned int i = 0; i < monLen; i++) 
     {
-       //printf("checking se finestra con x(%d) y(%d) appartiene a monitor con x(%d) y(%d) e w(%d) h(%d)\n", 
-       //         tempx, tempy, mon[i].x, mon[i].y, mon[i].x + mon[i].w, mon[i].y + mon[i].h);
+        //printf("checking se finestra con x(%d) y(%d) appartiene a monitor con x(%d) y(%d) e w(%d) h(%d)\n", 
+        //         tempx, tempy, mon[i].x, mon[i].y, mon[i].x + mon[i].w, mon[i].y + mon[i].h);
 
         if (tempx >= mon[i].x && tempx < mon[i].x + (int)mon[i].w &&
                 tempy >= mon[i].y && tempy < mon[i].y + (int)mon[i].h) 
         {
-        //printf("finestra appartiene a monitor con indice(%d)\n", i);
+            //printf("finestra appartiene a monitor con indice(%d)\n", i);
 
             selmon = &mon[i];
             break;
@@ -248,10 +251,26 @@ void tile(struct args *arg)
 
 void resize(struct args *arg)
 {
-    masterPad += arg->step;
+    Window locclient[MAXENTRY];
+    unsigned int locclientLen = 0;
 
-    // monitor
-    tile(arg);
+    clientInMon(locclient, &locclientLen, *selmon);
+
+    Window root;
+    int x, y;
+    unsigned int w, h, border_width = 0, depth = 0;
+    
+    if (!XGetGeometry(dpy, client[locclientLen - 1], &root, &x, &y, &w, &h, &border_width, &depth)) return;
+
+    if(mode == TILE 
+            && w + arg->step < ((selmon->w) * 0.8)
+            && w + arg->step > ((selmon->w) * 0.2)
+            ) 
+    {
+        masterPad += arg->step;
+        tile(NULL);
+    }
+
 }
 
 static void getAllClient(Window cls[MAXENTRY], unsigned int *clsLen)
@@ -263,6 +282,23 @@ static void getAllClient(Window cls[MAXENTRY], unsigned int *clsLen)
     unsigned int len = 0;
 
     XQueryTree(dpy, root, &root_return, &parent_return, &wins, &n);
+
+    // TODO
+    // instead of building a whole new array ruining the
+    // order
+    // modify the existing one
+    // fai un nuovo array con solo quelle nuove valide trovate
+    // poi da quello che ho gia fai doppio for su ogni singola per ongi singola
+    // di quello nuovo valido, e controlli se quella finestra non esiste in quello nuovo
+    // la togli altrimenti, la lasci li, inoltre a ogni passaggio togli anche se ne trovi una uguale
+    // a quella su cui stai scorrendo
+    //
+    // quindi in pratica se nel secondo for ti trovi in quello nuovo, ti toglo in quello nuovo
+    // se invece nel secondo for non ti trovi ti togli dal primo
+    //
+    // alla fine ti trovi con uno in cui hai mantenuto l'ordine e laltro con le finestre da appendare
+    // deframmenti l'array in cui devi aggiungiere le cose
+    // shiftato in avanti di tot window da aggiungiere all'inizio
 
     for(unsigned int i = 0; i < n && len < MAXENTRY; i++) 
     {
@@ -477,12 +513,14 @@ void spawn(struct args *arg)
         return;
 
     pid_t pid = fork();
-    if (pid < 0) {
+    if (pid < 0) 
+    {
         perror("fork");
         return;
     }
 
-    if (pid == 0) {
+    if (pid == 0) 
+    {
         if (dpy)
             close(ConnectionNumber(dpy));
         setsid();
@@ -556,6 +594,10 @@ int main(void)
     {
         XGrabKey(dpy, keybs[i].keycode, keybs[i].mask, DefaultRootWindow(dpy), True, GrabModeAsync, GrabModeAsync);
     }
+
+
+    XGrabButton(dpy, 1, 0, DefaultRootWindow(dpy), True,
+            ButtonPressMask|ButtonReleaseMask|PointerMotionMask, GrabModeAsync, GrabModeAsync, None, None);
 
     XGrabButton(dpy, 1, MODMASK, DefaultRootWindow(dpy), True,
             ButtonPressMask|ButtonReleaseMask|PointerMotionMask, GrabModeAsync, GrabModeAsync, None, None);
@@ -642,10 +684,15 @@ int main(void)
             {
                 XRaiseWindow(dpy, ev.xbutton.subwindow);
                 XSetInputFocus(dpy, ev.xbutton.subwindow, RevertToPointerRoot, CurrentTime);
+
+                if(ev.xbutton.state == MODMASK)
+                {
+                    XGetWindowAttributes(dpy, ev.xbutton.subwindow, &attr);
+                    start = ev.xbutton;
+                }
+
             }
 
-            XGetWindowAttributes(dpy, ev.xbutton.subwindow, &attr);
-            start = ev.xbutton;
         }
         else if(ev.type == MotionNotify && start.subwindow != None)
         {
