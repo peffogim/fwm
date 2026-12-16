@@ -353,6 +353,8 @@ void closeWin(struct args *arg)
     if (!selmon) return;
     updateSelmon();
 
+    printf("\nprima di rompere selmon->idxCurrClient(%d)\n", selmon->idxCurrClient);
+
     Window subwin = getFocusedWindow();
     if (subwin == None || subwin == DefaultRootWindow(dpy)) return;
 
@@ -382,13 +384,25 @@ void closeWin(struct args *arg)
 
     for (unsigned int i = 0; i < locclientLen; i++)
     {
-        if (locclient[i] != subwin)
+        if (locclient[i] == subwin)
         {
-            selmon->idxCurrClient = (int)i;
-            XSetInputFocus(dpy, locclient[i], RevertToPointerRoot, CurrentTime);
-            break;
+            locclient[i] = locclient[locclientLen - 1];
         }
     }
+
+    printf("\nmentre di rompere selmon->idxCurrClient(%d), locclientLen -1(%d)\n", selmon->idxCurrClient, locclientLen - 1);
+
+    if(locclientLen > 1)
+    {
+        selmon->idxCurrClient = selmon->idxCurrClient % ((int)locclientLen - 1);
+    }else 
+    {
+        selmon->idxCurrClient = 0;
+    }
+
+    printf("\ndopo di rompere selmon->idxCurrClient(%d)\n", selmon->idxCurrClient);
+
+    XSetInputFocus(dpy, locclient[selmon->idxCurrClient], RevertToPointerRoot, CurrentTime);
 
     XFlush(dpy);
 }
