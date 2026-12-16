@@ -273,6 +273,25 @@ void resize(struct args *arg)
 
 }
 
+static void defrag(Window cls[MAXENTRY], unsigned int *clsLen)
+{
+    if (clsLen == NULL) return;
+
+    unsigned int limit = (*clsLen < MAXENTRY) ? *clsLen : MAXENTRY;
+    unsigned int write_idx = 0;
+
+    for (unsigned int i = 0; i < limit; i++) 
+    {
+        if (cls[i] != None) {
+            cls[write_idx++] = cls[i];
+        }
+    }
+
+    for (unsigned int i = write_idx; i < MAXENTRY; i++) cls[i] = None;
+
+    *clsLen = write_idx;
+}
+
 static void getAllClient(Window cls[MAXENTRY], unsigned int *clsLen)
 {
     Window root = DefaultRootWindow(dpy);
@@ -543,7 +562,6 @@ int main(void)
     
     // kill the exited son
     signal(SIGCHLD, SIG_IGN);
-
 
     struct keyb keybs[] = 
     {
