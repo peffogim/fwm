@@ -305,23 +305,6 @@ static void getAllClient(Window cls[MAXENTRY], unsigned int *clsLen)
 
     XQueryTree(dpy, root, &root_return, &parent_return, &wins, &n);
 
-    // TODO
-    // instead of building a whole new array ruining the
-    // order
-    // modify the existing one
-    // fai un nuovo array con solo quelle nuove valide trovate
-    // poi da quello che ho gia fai doppio for su ogni singola per ongi singola
-    // di quello nuovo valido, e controlli se quella finestra non esiste in quello nuovo
-    // la togli altrimenti, la lasci li, inoltre a ogni passaggio togli anche se ne trovi una uguale
-    // a quella su cui stai scorrendo
-    //
-    // quindi in pratica se nel secondo for ti trovi in quello nuovo, ti toglo in quello nuovo
-    // se invece nel secondo for non ti trovi ti togli dal primo
-    //
-    // alla fine ti trovi con uno in cui hai mantenuto l'ordine e laltro con le finestre da appendare
-    // deframmenti l'array in cui devi aggiungiere le cose
-    // shiftato in avanti di tot window da aggiungiere all'inizio
-
     for(unsigned int i = 0; i < n && len < MAXENTRY; i++) 
     {
         XWindowAttributes a;
