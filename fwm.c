@@ -254,13 +254,16 @@ void resize(struct args *arg)
     Window locclient[MAXENTRY];
     unsigned int locclientLen = 0;
 
+    updateSelmon();
     clientInMon(locclient, &locclientLen, *selmon);
+
+    if(locclientLen == 0) return;
 
     Window root;
     int x, y;
     unsigned int w, h, border_width = 0, depth = 0;
     
-    if (!XGetGeometry(dpy, client[locclientLen - 1], &root, &x, &y, &w, &h, &border_width, &depth)) return;
+    if (!XGetGeometry(dpy, locclient[locclientLen - 1], &root, &x, &y, &w, &h, &border_width, &depth)) return;
 
     if(mode == TILE 
             && w + arg->step < ((selmon->w) * 0.8)
@@ -331,41 +334,48 @@ static void getAllClient(Window cls[MAXENTRY], unsigned int *clsLen)
         }
     }
 
-    for(unsigned int i = 0; i < len; i++) cls[i] = newValid[i];
-    *clsLen = len;
+    //for(unsigned int i = 0; i < len; i++) cls[i] = newValid[i];
+    //*clsLen = len;
     for(unsigned int i = *clsLen; i < MAXENTRY; i++) cls[i] = None;
 
-    //for(unsigned int i = 0; i < len; i++)
-    //{
-    //    bool found = false;
+    for(unsigned int i = 0; i < *clsLen; i++)
+    {
+        bool found = false;
+        int newidx = 0;
 
-    //    for(unsigned int j = 0; j < *clsLen; j++)
-    //    {
-    //        if(cls[j] == newValid[i])
-    //        {
-    //            found = true;
-    //        }
+        for(unsigned int j = 0; j < len; j++)
+        {
+            if(cls[i] == newValid[j])
+            {
+                found = true;
+                newidx = j;
+            }
 
-    //    }
+        }
 
-    //    if(!found) newValid[i] = None;
+        if(found) newValid[newidx] = None;
+        else cls[i] = None;
 
-    //}
+    }
 
-    //defrag(newValid, &len);
+    defrag(newValid, &len);
+    defrag(cls, clsLen);
 
-    //if(*clsLen + len < MAXENTRY)
-    //{
-    //    for(int i = *clsLen; i >= 0; i++)
-    //    {
-    //        cls[i + len] = cls[i];
-    //    }
 
-    //    for(int i = 0; i < len; i++)
-    //    {
-    //        cls[i] = newValid[i];
-    //    }
-    //}
+    if(*clsLen + len < MAXENTRY)
+    {
+        for(int i = *clsLen; i >= 0; i--)
+        {
+            cls[i + len] = cls[i];
+        }
+
+        for(int i = 0; i < len; i++)
+        {
+            cls[i] = newValid[i];
+        }
+
+        *clsLen += len;
+    }
 
 
     if(wins) XFree(wins);
@@ -737,12 +747,14 @@ int main(void)
                 XRaiseWindow(dpy, ev.xbutton.subwindow);
                 XSetInputFocus(dpy, ev.xbutton.subwindow, RevertToPointerRoot, CurrentTime);
 
-                if(ev.xbutton.state == MODMASK)
-                {
-                    XGetWindowAttributes(dpy, ev.xbutton.subwindow, &attr);
-                    start = ev.xbutton;
-                }
+            }
 
+
+            unsigned int cleanState = ev.xkey.state & ~(Mod2Mask | LockMask);
+            if(cleanState == MODMASK)
+            {
+                XGetWindowAttributes(dpy, ev.xbutton.subwindow, &attr);
+                start = ev.xbutton;
             }
 
         }
