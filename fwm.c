@@ -278,18 +278,16 @@ static void defrag(Window cls[MAXENTRY], unsigned int *clsLen)
     if (clsLen == NULL) return;
 
     unsigned int limit = (*clsLen < MAXENTRY) ? *clsLen : MAXENTRY;
-    unsigned int write_idx = 0;
+    unsigned int writeIdx = 0;
 
     for (unsigned int i = 0; i < limit; i++) 
     {
-        if (cls[i] != None) {
-            cls[write_idx++] = cls[i];
-        }
+        if (cls[i] != None) cls[writeIdx++] = cls[i];
     }
 
-    for (unsigned int i = write_idx; i < MAXENTRY; i++) cls[i] = None;
+    for (unsigned int i = writeIdx; i < MAXENTRY; i++) cls[i] = None;
 
-    *clsLen = write_idx;
+    *clsLen = writeIdx;
 }
 
 static void getAllClient(Window cls[MAXENTRY], unsigned int *clsLen)
@@ -299,6 +297,8 @@ static void getAllClient(Window cls[MAXENTRY], unsigned int *clsLen)
 
     unsigned int n = 0;
     unsigned int len = 0;
+
+    Window newValid[MAXENTRY];
 
     XQueryTree(dpy, root, &root_return, &parent_return, &wins, &n);
 
@@ -327,12 +327,46 @@ static void getAllClient(Window cls[MAXENTRY], unsigned int *clsLen)
                 a.map_state == IsViewable
           )
         {
-            cls[len++] = wins[i];
+            newValid[len++] = wins[i];
         }
     }
 
-    for(int i = len; i < MAXENTRY; i++) cls[i] = None;
+    for(unsigned int i = 0; i < len; i++) cls[i] = newValid[i];
     *clsLen = len;
+    for(unsigned int i = *clsLen; i < MAXENTRY; i++) cls[i] = None;
+
+    //for(unsigned int i = 0; i < len; i++)
+    //{
+    //    bool found = false;
+
+    //    for(unsigned int j = 0; j < *clsLen; j++)
+    //    {
+    //        if(cls[j] == newValid[i])
+    //        {
+    //            found = true;
+    //        }
+
+    //    }
+
+    //    if(!found) newValid[i] = None;
+
+    //}
+
+    //defrag(newValid, &len);
+
+    //if(*clsLen + len < MAXENTRY)
+    //{
+    //    for(int i = *clsLen; i >= 0; i++)
+    //    {
+    //        cls[i + len] = cls[i];
+    //    }
+
+    //    for(int i = 0; i < len; i++)
+    //    {
+    //        cls[i] = newValid[i];
+    //    }
+    //}
+
 
     if(wins) XFree(wins);
 }
