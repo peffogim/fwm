@@ -369,7 +369,7 @@ static void getAllClient(Window cls[MAXENTRY], unsigned int *clsLen)
             cls[i + len] = cls[i];
         }
 
-        for(int i = 0; i < len; i++)
+        for(unsigned int i = 0; i < len; i++)
         {
             cls[i] = newValid[i];
         }
