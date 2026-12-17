@@ -659,7 +659,7 @@ int main(void)
 
 
     XGrabButton(dpy, 1, 0, DefaultRootWindow(dpy), True,
-            ButtonPressMask|ButtonReleaseMask|PointerMotionMask, GrabModeAsync, GrabModeAsync, None, None);
+            ButtonPressMask, GrabModeSync, GrabModeAsync, None, None);
 
     XGrabButton(dpy, 1, MODMASK, DefaultRootWindow(dpy), True,
             ButtonPressMask|ButtonReleaseMask|PointerMotionMask, GrabModeAsync, GrabModeAsync, None, None);
@@ -738,25 +738,25 @@ int main(void)
                 }
             }
         }
-        else if(ev.type == ButtonPress && ev.xbutton.subwindow != None)
+        else if(ev.type == ButtonPress)
         {
-            // XEvent struct contains xbutton, that is a XButtonEvent struct
-
-            if(ev.xbutton.button == 1)
+            if (ev.xbutton.subwindow != None)
             {
-                XRaiseWindow(dpy, ev.xbutton.subwindow);
-                XSetInputFocus(dpy, ev.xbutton.subwindow, RevertToPointerRoot, CurrentTime);
+                if (ev.xbutton.button == 1)
+                {
+                    XRaiseWindow(dpy, ev.xbutton.subwindow);
+                    XSetInputFocus(dpy, ev.xbutton.subwindow, RevertToPointerRoot, ev.xbutton.time);
+                }
 
+                unsigned int cleanState = ev.xbutton.state & ~(Mod2Mask | LockMask);
+                if (cleanState == MODMASK && (ev.xbutton.button == 1 || ev.xbutton.button == 3))
+                {
+                    XGetWindowAttributes(dpy, ev.xbutton.subwindow, &attr);
+                    start = ev.xbutton;
+                }
             }
 
-
-            unsigned int cleanState = ev.xkey.state & ~(Mod2Mask | LockMask);
-            if(cleanState == MODMASK)
-            {
-                XGetWindowAttributes(dpy, ev.xbutton.subwindow, &attr);
-                start = ev.xbutton;
-            }
-
+            XAllowEvents(dpy, ReplayPointer, ev.xbutton.time);
         }
         else if(ev.type == MotionNotify && start.subwindow != None)
         {
@@ -773,6 +773,7 @@ int main(void)
                     attr.y + (start.button==1 ? ydiff : 0),
                     MAX(1, attr.width + (start.button==3 ? xdiff : 0)),
                     MAX(1, attr.height + (start.button==3 ? ydiff : 0)));
+
         }
         else if(ev.type == ButtonRelease)
         {
