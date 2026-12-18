@@ -5,6 +5,3 @@ DEST = fwm
 
 all:
 	$(CC) $(FLAG) $(SRC) -o $(DEST)
-
-run:
-	Xephyr :1 -screen 1280x800 &

@@ -20,6 +20,8 @@
 
 int mode = 0;
 
+Window lastBadWindow;
+
 unsigned int pad = 10, hpad = 30;
 
 int masterPad = 0;
@@ -170,7 +172,11 @@ static void getMonitor(struct monit list[], unsigned int *listLen)
 }
 
 static int handleXError(Display *d, XErrorEvent *e) {
-    if (e->error_code == BadWindow) return 0;
+    if (e->error_code == BadWindow) 
+    {
+        lastBadWindow = e->resourceid;
+        return 0;
+    }
     char buf[128];
     XGetErrorText(d, e->error_code, buf, sizeof(buf));
     fprintf(stderr, "X error: %s (req %d, res 0x%lx)\n",
@@ -178,17 +184,92 @@ static int handleXError(Display *d, XErrorEvent *e) {
     return 0;
 }
 
+static void defrag(Window cls[MAXENTRY], unsigned int *clsLen)
+{
+    if (clsLen == NULL) return;
+
+    unsigned int limit = (*clsLen < MAXENTRY) ? *clsLen : MAXENTRY;
+    unsigned int writeIdx = 0;
+
+    for (unsigned int i = 0; i < limit; i++) 
+    {
+        if (cls[i] != None) cls[writeIdx++] = cls[i];
+    }
+
+    for (unsigned int i = writeIdx; i < MAXENTRY; i++) cls[i] = None;
+
+    *clsLen = writeIdx;
+}
+
 static void clientInMon(Window locclient[MAXENTRY], unsigned int *locclientLen, struct monit mon)
 {
     *locclientLen = 0;
+
+    Window root;
+    int x, y;
+    unsigned int w, h, borderWidth, depth;
 
     for(unsigned int i = 0; i < clientLen; i++)
     {
         if(winInMon(client[i], mon))
         {
-            locclient[(*locclientLen)++] = client[i];
+            if(client[i] == None) continue;
+            lastBadWindow = None;
+            if (!XGetGeometry(dpy, client[i], &root, &x, &y, &w, &h, &borderWidth, &depth))
+            {
+                if(lastBadWindow == client[i]) client[i] = None;
+            }else
+            {
+                locclient[(*locclientLen)++] = client[i];
+            }
         }
     }
+
+    defrag(locclient, locclientLen);
+}
+
+static void insertClient(Window locclient[MAXENTRY], unsigned int *locclientLen, Window win)
+{
+
+    if (!locclient || !locclientLen) return;
+    if (*locclientLen >= MAXENTRY) return;
+    if (win == None || win == DefaultRootWindow(dpy)) return;
+
+
+    XWindowAttributes wa;
+    if (!XGetWindowAttributes(dpy, win, &wa)) return;
+
+
+    if (wa.override_redirect || wa.class != InputOutput || wa.map_state != IsViewable) return;
+
+    for (unsigned int i = 0; i < *locclientLen; i++)
+    {
+        if (locclient[i] == win) return;
+    }
+
+
+    for (unsigned int i = *locclientLen; i > 0; i--)
+    {
+        locclient[i] = locclient[i - 1];
+    }
+
+    locclient[0] = win;
+    (*locclientLen)++;
+}
+
+static void removeClient(Window locclient[MAXENTRY], unsigned int *locclientLen, Window win)
+{
+    bool removed = false;
+    for (unsigned int i = 0; i < *locclientLen; i++)
+    {
+        if (locclient[i] == win)
+        {
+            locclient[i] = None;
+            removed = true;
+        }
+    }
+
+    if (removed) defrag(locclient, locclientLen);
 }
 
 void tile(struct args *arg) 
@@ -276,32 +357,14 @@ void resize(struct args *arg)
 
 }
 
-static void defrag(Window cls[MAXENTRY], unsigned int *clsLen)
-{
-    if (clsLen == NULL) return;
 
-    unsigned int limit = (*clsLen < MAXENTRY) ? *clsLen : MAXENTRY;
-    unsigned int writeIdx = 0;
-
-    for (unsigned int i = 0; i < limit; i++) 
-    {
-        if (cls[i] != None) cls[writeIdx++] = cls[i];
-    }
-
-    for (unsigned int i = writeIdx; i < MAXENTRY; i++) cls[i] = None;
-
-    *clsLen = writeIdx;
-}
-
-static void getAllClient(Window cls[MAXENTRY], unsigned int *clsLen)
+static void scan(Window cls[MAXENTRY], unsigned int *clsLen)
 {
     Window root = DefaultRootWindow(dpy);
     Window root_return, parent_return, *wins = NULL;
 
     unsigned int n = 0;
     unsigned int len = 0;
-
-    Window newValid[MAXENTRY];
 
     XQueryTree(dpy, root, &root_return, &parent_return, &wins, &n);
 
@@ -313,55 +376,12 @@ static void getAllClient(Window cls[MAXENTRY], unsigned int *clsLen)
                 a.map_state == IsViewable
           )
         {
-            newValid[len++] = wins[i];
+            cls[len++] = wins[i];
         }
     }
 
-    //for(unsigned int i = 0; i < len; i++) cls[i] = newValid[i];
-    //*clsLen = len;
-    for(unsigned int i = *clsLen; i < MAXENTRY; i++) cls[i] = None;
-
-    for(unsigned int i = 0; i < *clsLen; i++)
-    {
-        bool found = false;
-        int newidx = 0;
-
-        for(unsigned int j = 0; j < len; j++)
-        {
-            if(cls[i] == newValid[j])
-            {
-                found = true;
-                newidx = j;
-            }
-
-        }
-
-        if(found) newValid[newidx] = None;
-        else cls[i] = None;
-
-    }
-
-    defrag(newValid, &len);
-    defrag(cls, clsLen);
-
-
-    if(*clsLen + len < MAXENTRY)
-    {
-        for(int i = *clsLen; i >= 0; i--)
-        {
-            cls[i + len] = cls[i];
-        }
-
-        for(unsigned int i = 0; i < len; i++)
-        {
-            cls[i] = newValid[i];
-        }
-
-        *clsLen += len;
-    }
-
-
-    if(wins) XFree(wins);
+    *clsLen = len;
+    if (wins) XFree(wins);
 }
 
 
@@ -516,39 +536,21 @@ void closeWin(struct args *arg)
 
     Window locclient[MAXENTRY];
     unsigned int locclientLen = 0;
+
     clientInMon(locclient, &locclientLen, *selmon);
 
-    for (unsigned int i = 0; i < locclientLen; i++)
-    {
-        if (locclient[i] == subwin)
-        {
-            locclient[i] = locclient[locclientLen - 1];
-            break;
-        }
-    }
-
-    //printf("\nmentre di rompere selmon->idxCurrClient(%d), locclientLen -1(%d)\n", selmon->idxCurrClient, locclientLen - 1);
-
-    Window focusWin = getFocusedWindow();
     int idxCurrClient = 0;
 
     for(unsigned int i = 0; i < locclientLen; i++)
     {
-        if(locclient[i] == focusWin) 
+        if(locclient[i] != subwin) 
         {
             idxCurrClient = i;
             break;
         }
     }
 
-    if(locclientLen > 1)
-    {
-        idxCurrClient = idxCurrClient % ((int)locclientLen - 1);
-        XSetInputFocus(dpy, locclient[idxCurrClient], RevertToPointerRoot, CurrentTime);
-    }else 
-    {
-        idxCurrClient = 0;
-    }
+    if(locclientLen > 1) XSetInputFocus(dpy, locclient[idxCurrClient], RevertToPointerRoot, CurrentTime);
 
     XFlush(dpy);
 }
@@ -652,7 +654,7 @@ int main(void)
 
     start.subwindow = None;
 
-    getAllClient(client, &clientLen);
+    scan(client, &clientLen);
     getMonitor(mon, &monLen);
     if (monLen > 0) 
     {
@@ -674,11 +676,17 @@ int main(void)
         switch (ev.type) 
         {
             case MapNotify:
-            case UnmapNotify:
+                insertClient(client, &clientLen, ev.xmap.window);
+                updateSelmon();
+                break;
+
             case DestroyNotify:
+                removeClient(client, &clientLen, ev.xdestroywindow.window);
+                updateSelmon();
+                break;
+
             case ReparentNotify:
                 updateSelmon();
-                getAllClient(client, &clientLen);
                 break;
         }
 
@@ -768,7 +776,7 @@ int main(void)
         }
 
         //printf("\n\n");
-        //for(int i = 0; i < clientLen; i++)
+        //for(unsigned int i = 0; i < clientLen; i++)
         //{
         //    if(client[i] == None) printf("null");
         //    else printf("%d\n", (int)client[i]);
