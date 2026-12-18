@@ -10,6 +10,12 @@
 #include <unistd.h>
 #include <sys/wait.h>
 
+// TODO
+// fare il focus al posto che 
+// in close win sulla notifica
+//
+// ed capire come captare anche le combinazioni con numlock
+
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define MODMASK Mod1Mask
 #define MAXENTRY 30
@@ -22,7 +28,7 @@ int mode = 0;
 
 unsigned int pad = 10, hpad = 30;
 
-int masterPad = 0;
+double sfact = 0.5;
 
 Display * dpy;
 
@@ -42,7 +48,6 @@ unsigned int monLen;
 
 struct args
 {
-    Window win;
     char **av;
     int step;
 };
@@ -155,7 +160,7 @@ static void getMonitor(struct monit list[], unsigned int *listLen)
         XineramaScreenInfo *screens = XineramaQueryScreens(dpy, &count);
         if(screens) 
         {
-            for(int i = 0; i < count; i++) 
+            for(int i = 0; i < ((count > MAXENTRY) ? MAXENTRY : count); i++) 
             {
                 list[i].id = screens[i].screen_number;
                 list[i].w = screens[i].width;
@@ -163,7 +168,7 @@ static void getMonitor(struct monit list[], unsigned int *listLen)
                 list[i].x = screens[i].x_org;
                 list[i].y = screens[i].y_org;
             }
-            *listLen = count;
+            *listLen = (count > MAXENTRY) ? MAXENTRY : count;
             XFree(screens);
         }
     }
@@ -232,7 +237,6 @@ static void insertClient(Window locclient[MAXENTRY], unsigned int *locclientLen,
     XWindowAttributes wa;
     if (!XGetWindowAttributes(dpy, win, &wa)) return;
 
-
     if (wa.override_redirect || wa.class != InputOutput || wa.map_state != IsViewable) return;
 
     for (unsigned int i = 0; i < *locclientLen; i++)
@@ -248,6 +252,7 @@ static void insertClient(Window locclient[MAXENTRY], unsigned int *locclientLen,
 
     locclient[0] = win;
     (*locclientLen)++;
+
 }
 
 static void removeClient(Window locclient[MAXENTRY], unsigned int *locclientLen, Window win)
@@ -265,6 +270,21 @@ static void removeClient(Window locclient[MAXENTRY], unsigned int *locclientLen,
     if (removed) defrag(locclient, locclientLen);
 }
 
+void monocle(struct args *arg)
+{
+    mode = MONOCLE;
+
+    if (monLen == 0) return;
+
+    updateSelmon();
+    Window subwin = getFocusedWindow();
+    if(subwin == None || subwin == DefaultRootWindow(dpy)) return;
+
+    XMoveResizeWindow(dpy, subwin, selmon->x + pad / 2, selmon->y + hpad / 2, selmon->w - pad, selmon->h - hpad);
+    XRaiseWindow(dpy, subwin);
+}
+
+
 void tile(struct args *arg) 
 {
     if (monLen == 0) return;
@@ -279,72 +299,62 @@ void tile(struct args *arg)
 
     clientInMon(locclient, &locclientLen, *selmon);
 
+    if(locclientLen == 1) 
+    {
+        monocle(NULL);
+        mode = TILE;
+        return;
+    }
+
     w = selmon->w;
     h = selmon->h;
 
-    if(locclientLen == 0 || ((w - masterPad) / locclientLen) < 1) return;
+    int masterArea = w - (sfact * w);
 
-    unsigned int cont = 0;
+    if(locclientLen == 0 || ((w - masterArea) / locclientLen) < 1) return;
 
-    for(unsigned int i = 0; i <= w && cont < locclientLen; i += ((w - masterPad) / locclientLen))
+
+    int widthclient = ((int)w - masterArea) / ((int)locclientLen - 1) - (int)pad;
+    if (widthclient < 1) widthclient = 1;
+
+
+    for(unsigned int i = 0; i < locclientLen - 1; i++)
     {
-
-        if(locclient[cont] == None) break;
+        if(locclient[i] == None) continue;
 
         //printf("%d\n", pad / 2 + i);
         //printf("%d\n", hpad / 2);
         //printf("%d\n", w / clientLen - pad);
         //printf("%d\n", h - hpad);
 
-        int widthclient;
-
-        if(cont == locclientLen - 1)
-        {
-            widthclient = w - i - pad;
-        }else
-        {
-            widthclient = (w - masterPad) / locclientLen - pad;
-        }
-
-        XMoveResizeWindow(dpy, locclient[cont],
-                selmon->x + pad / 2 + i,
+        XMoveResizeWindow(dpy, locclient[i],
+                selmon->x + pad / 2 + ((widthclient + pad) * i),
                 selmon->y + hpad / 2,
                 widthclient,
                 h - hpad
         );
 
-        //printf("i <= w, %d <= %d\n", i, w);
-        //printf("i < clientLen, %d < %d\n", cont - 1, clientLen);
-        //printf("null client[%d] ", cont);
-        //printf("%s", (client[cont] == None) ? "true\n" : "false\n");
-        //printf("%s", ((i + w / clientLen) <= w && cont < clientLen) ? "true\n\n" : "false\n\n");
-
-        cont++;
     }
+
+    if(locclient[locclientLen - 1] == None) return;
+
+    XMoveResizeWindow(dpy, locclient[locclientLen - 1],
+            selmon->x + pad / 2 + ((int)w - (int)masterArea),
+            selmon->y + hpad / 2,
+            ((int)w - ((int)w - masterArea)) - (int)pad,
+            h - hpad
+            );
+
 }
 
 void resize(struct args *arg)
 {
-    Window locclient[MAXENTRY];
-    unsigned int locclientLen = 0;
 
-    updateSelmon();
-    clientInMon(locclient, &locclientLen, *selmon);
+    double nextOne = sfact + ((double)arg->step / 10);
 
-    if(locclientLen == 0) return;
-
-    Window root;
-    int x, y;
-    unsigned int w, h, border_width = 0, depth = 0;
-    
-    if (!XGetGeometry(dpy, locclient[locclientLen - 1], &root, &x, &y, &w, &h, &border_width, &depth)) return;
-
-    if(mode == TILE 
-            && w + arg->step < ((selmon->w) * 0.8)
-            && w + arg->step > ((selmon->w) * 0.2)
-            ) 
+    if(mode == TILE && nextOne < 0.8 && nextOne > 0.2) 
     {
-        masterPad += arg->step;
+        sfact = nextOne;
         tile(NULL);
     }
 
@@ -399,21 +409,6 @@ static bool supportDelete(Display *dpy, Window win, Atom wm_delete_window)
 
     return supported;
 }
-
-void monocle(struct args *arg)
-{
-    mode = MONOCLE;
-
-    if (monLen == 0) return;
-
-    updateSelmon();
-    Window subwin = getFocusedWindow();
-    if(subwin == None || subwin == DefaultRootWindow(dpy)) return;
-
-    XMoveResizeWindow(dpy, subwin, selmon->x + pad / 2, selmon->y + hpad / 2, selmon->w - pad, selmon->h - hpad);
-    XRaiseWindow(dpy, subwin);
-}
-
 
 void moveFocus(struct args *arg)
 {
@@ -645,14 +640,17 @@ void manage(XEvent ev)
                     if (mode == TILE || mode == 0) tile(NULL);
                     else if (mode == MONOCLE) monocle(NULL);
                 }
-                /* fall through */
             }
             break;
 
         case UnmapNotify:
+            removeClient(client, &clientLen, ev.xunmap.window);
+            if (mode == TILE || mode == 0) tile(NULL);
+            else if (mode == MONOCLE) monocle(NULL);
+
+            break;
         case DestroyNotify:
             removeClient(client, &clientLen, ev.xdestroywindow.window);
-
             if (mode == TILE || mode == 0) tile(NULL);
             else if (mode == MONOCLE) monocle(NULL);
 
@@ -678,38 +676,44 @@ int main(void)
 
     struct keyb keybs[] = 
     {
-        { XKeysymToKeycode(dpy, XStringToKeysym("q")), MODMASK|ShiftMask, closeWin, { .win = None, .av = NULL } },
-        { XKeysymToKeycode(dpy, XStringToKeysym("f")), MODMASK, monocle, { .win = None, .av = NULL } },
+        { XKeysymToKeycode(dpy, XStringToKeysym("q")), MODMASK|ShiftMask, closeWin,
+            { .av = NULL } },
+        { XKeysymToKeycode(dpy, XStringToKeysym("f")), MODMASK, monocle,
+            { .av = NULL } },
 
         { XKeysymToKeycode(dpy, XStringToKeysym("d")), MODMASK, spawn, 
-            { .win = None, .av = (char *[]){"dmenu_run", NULL} } 
+            { .av = (char *[]){"dmenu_run", NULL} } 
         },
         { XKeysymToKeycode(dpy, XStringToKeysym("Return")), MODMASK, spawn, 
-            { .win = None, .av = (char *[]){"xterm", NULL} } 
+            { .av = (char *[]){"xterm", NULL} } 
         },
 
         { XKeysymToKeycode(dpy, XStringToKeysym("t")), MODMASK, tile, 
-            { .win = None, .av = NULL } 
+            { .av = NULL } 
         },
+        
+        // resize decrement the stack area
+        // giving more space to the master 
+        
         { XKeysymToKeycode(dpy, XStringToKeysym("j")), MODMASK, resize, 
-            { .win = None, .av = NULL, .step = +30} 
+            { .av = NULL, .step = -1} 
         },
         { XKeysymToKeycode(dpy, XStringToKeysym("k")), MODMASK, resize, 
-            { .win = None, .av = NULL, .step = -30} 
+            { .av = NULL, .step = +1} 
         },
 
         { XKeysymToKeycode(dpy, XStringToKeysym("h")), MODMASK, moveFocus, 
-            { .win = None, .av = NULL, .step = -1 } 
+            { .av = NULL, .step = -1 } 
         },
         { XKeysymToKeycode(dpy, XStringToKeysym("l")), MODMASK, moveFocus, 
-            { .win = None, .av = NULL, .step = +1 } 
+            { .av = NULL, .step = +1 } 
         },
 
         { XKeysymToKeycode(dpy, XStringToKeysym("h")), MODMASK|ShiftMask, moveClient, 
-            { .win = None, .av = NULL, .step = -1 } 
+            { .av = NULL, .step = -1 } 
         },
         { XKeysymToKeycode(dpy, XStringToKeysym("l")), MODMASK|ShiftMask, moveClient, 
-            { .win = None, .av = NULL, .step = +1 } 
+            { .av = NULL, .step = +1 } 
         },
     };
 
@@ -736,7 +740,14 @@ int main(void)
     scan(client, &clientLen);
     getMonitor(mon, &monLen);
 
-    selmon = &mon[0];
+
+    if (monLen == 0) 
+    {
+        mon[0] = (struct monit){ 0, 0, 0,
+            DisplayWidth(dpy, DefaultScreen(dpy)),
+            DisplayHeight(dpy, DefaultScreen(dpy)) };
+        monLen = 1;
+    }
 
     if (monLen > 0) 
     {
@@ -748,13 +759,8 @@ int main(void)
             XSetInputFocus(dpy, locclient[0], RevertToPointerRoot, CurrentTime);
         }
     }
-    else if (monLen == 0) 
-    {
-        mon[0] = (struct monit){ 0, 0, 0,
-            DisplayWidth(dpy, DefaultScreen(dpy)),
-            DisplayHeight(dpy, DefaultScreen(dpy)) };
-        monLen = 1;
-    }
+
+    selmon = &mon[0];
 
     for(;;)
     {
@@ -765,13 +771,10 @@ int main(void)
         if(ev.type == KeyPress)
         {
             // loop on declared keys
-            unsigned int cleanState = ev.xkey.state & ~(Mod2Mask | LockMask);
             for(int i = 0; i < kblen; i++)
             {
-                if(ev.xkey.keycode == keybs[i].keycode && cleanState == keybs[i].mask)
+                if(ev.xkey.keycode == keybs[i].keycode && ev.xkey.state == keybs[i].mask)
                 {
-                    keybs[i].arg.win = ev.xkey.subwindow;
-
                     keybs[i].task(&keybs[i].arg);
                 }
             }
@@ -789,8 +792,7 @@ int main(void)
                     XSetInputFocus(dpy, ev.xbutton.subwindow, RevertToPointerRoot, ev.xbutton.time);
                 }
 
-                unsigned int cleanState = ev.xbutton.state & ~(Mod2Mask | LockMask);
-                if (cleanState == MODMASK && (ev.xbutton.button == 1 || ev.xbutton.button == 3))
+                if (ev.xbutton.state == MODMASK && (ev.xbutton.button == 1 || ev.xbutton.button == 3))
                 {
                     XGetWindowAttributes(dpy, ev.xbutton.subwindow, &attr);
                     start = ev.xbutton;
