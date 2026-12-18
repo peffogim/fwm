@@ -20,8 +20,6 @@
 
 int mode = 0;
 
-Window lastBadWindow;
-
 unsigned int pad = 10, hpad = 30;
 
 int masterPad = 0;
@@ -172,11 +170,7 @@ static void getMonitor(struct monit list[], unsigned int *listLen)
 }
 
 static int handleXError(Display *d, XErrorEvent *e) {
-    if (e->error_code == BadWindow) 
-    {
-        lastBadWindow = e->resourceid;
-        return 0;
-    }
+    if (e->error_code == BadWindow) return 0;
     char buf[128];
     XGetErrorText(d, e->error_code, buf, sizeof(buf));
     fprintf(stderr, "X error: %s (req %d, res 0x%lx)\n",
@@ -214,10 +208,9 @@ static void clientInMon(Window locclient[MAXENTRY], unsigned int *locclientLen, 
         if(winInMon(client[i], mon))
         {
             if(client[i] == None) continue;
-            lastBadWindow = None;
             if (!XGetGeometry(dpy, client[i], &root, &x, &y, &w, &h, &borderWidth, &depth))
             {
-                if(lastBadWindow == client[i]) client[i] = None;
+                client[i] = None;
             }else
             {
                 locclient[(*locclientLen)++] = client[i];
@@ -569,12 +562,101 @@ void spawn(struct args *arg)
 
     if (pid == 0) 
     {
+        // restore the correct signal for the
+        // executed app
+        
+        signal(SIGCHLD, SIG_DFL);
         if (dpy)
             close(ConnectionNumber(dpy));
         setsid();
         execvp(arg->av[0], arg->av);
         perror("execvp");
         _exit(127);
+    }
+}
+
+static bool isClient(Window w)
+{
+    for (unsigned int i = 0; i < clientLen; i++)
+        if (client[i] == w) return true;
+    return false;
+}
+
+void manage(XEvent ev)
+{
+
+    XWindowAttributes wa;
+
+    switch (ev.type) 
+    {
+        case MapRequest:
+            // Filtra override_redirect (menu/tooltip non vanno gestiti come client)
+            if (!XGetWindowAttributes(dpy, ev.xmaprequest.window, &wa) || wa.override_redirect) break;
+            XMapWindow(dpy, ev.xmaprequest.window);
+            break;
+        case ConfigureRequest:
+            {
+            XConfigureRequestEvent *cr = &ev.xconfigurerequest;
+
+                if (isClient(cr->window) && mode != FLOATING)
+                {
+                    XWindowAttributes a;
+                    if (XGetWindowAttributes(dpy, cr->window, &a))
+                    {
+                        XConfigureEvent ce = {
+                            .type = ConfigureNotify, .display = dpy,
+                            .event = cr->window, .window = cr->window,
+                            .x = a.x, .y = a.y, .width = a.width, .height = a.height,
+                            .border_width = a.border_width,
+                            .above = None, .override_redirect = False
+                        };
+
+                        XSendEvent(dpy, cr->window, False, StructureNotifyMask, (XEvent *)&ce);
+                    }
+                }
+                else
+                {
+                    XWindowChanges wc = {
+                        .x = cr->x, .y = cr->y,
+                        .width = cr->width, .height = cr->height,
+                        .border_width = cr->border_width,
+                        .sibling = cr->above, .stack_mode = cr->detail
+                    };
+                    XConfigureWindow(dpy, cr->window, cr->value_mask, &wc);
+                }
+                break;
+            }
+        case MapNotify:
+            {
+                if (XGetWindowAttributes(dpy, ev.xmap.window, &wa) &&
+                        !wa.override_redirect &&
+                        wa.class == InputOutput &&
+                        wa.map_state == IsViewable)
+                {
+                    updateSelmon();
+                    insertClient(client, &clientLen, ev.xmap.window);
+
+                    if(selmon)
+                    {
+                        XMoveWindow(dpy, ev.xmap.window, selmon->x + pad, selmon->y + hpad);
+                    }
+                    XSetInputFocus(dpy, ev.xmap.window, RevertToPointerRoot, CurrentTime);
+
+                    if (mode == TILE || mode == 0) tile(NULL);
+                    else if (mode == MONOCLE) monocle(NULL);
+                }
+                /* fall through */
+            }
+            break;
+
+        case UnmapNotify:
+        case DestroyNotify:
+            removeClient(client, &clientLen, ev.xdestroywindow.window);
+
+            if (mode == TILE || mode == 0) tile(NULL);
+            else if (mode == MONOCLE) monocle(NULL);
+
+            break;
     }
 }
 
@@ -586,10 +668,12 @@ int main(void)
     XEvent ev;
 
     if(!(dpy = XOpenDisplay(0x0))) return 1;
-    XSelectInput(dpy, DefaultRootWindow(dpy), SubstructureNotifyMask);
+
     XSetErrorHandler(handleXError);
-    
-    // kill the exited son
+    XSelectInput(dpy, DefaultRootWindow(dpy), SubstructureRedirectMask | SubstructureNotifyMask);
+    //XSelectInput(dpy, DefaultRootWindow(dpy), SubstructureNotifyMask);
+    XSync(dpy, False);
+
     signal(SIGCHLD, SIG_IGN);
 
     struct keyb keybs[] = 
@@ -651,9 +735,11 @@ int main(void)
 
     scan(client, &clientLen);
     getMonitor(mon, &monLen);
+
+    selmon = &mon[0];
+
     if (monLen > 0) 
     {
-        selmon = &mon[0];
         Window locclient[MAXENTRY];
         unsigned int locclientLen = 0;
         clientInMon(locclient, &locclientLen, mon[0]);
@@ -662,53 +748,19 @@ int main(void)
             XSetInputFocus(dpy, locclient[0], RevertToPointerRoot, CurrentTime);
         }
     }
+    else if (monLen == 0) 
+    {
+        mon[0] = (struct monit){ 0, 0, 0,
+            DisplayWidth(dpy, DefaultScreen(dpy)),
+            DisplayHeight(dpy, DefaultScreen(dpy)) };
+        monLen = 1;
+    }
 
     for(;;)
     {
         XNextEvent(dpy, &ev);
 
-
-        switch (ev.type) 
-        {
-            case MapNotify:
-                insertClient(client, &clientLen, ev.xmap.window);
-                updateSelmon();
-                break;
-
-            case DestroyNotify:
-                removeClient(client, &clientLen, ev.xdestroywindow.window);
-                updateSelmon();
-                break;
-
-            case ReparentNotify:
-                updateSelmon();
-                break;
-        }
-
-        switch (ev.type) 
-        {
-            case MapNotify:
-                {
-                    XWindowAttributes wa;
-                    if (XGetWindowAttributes(dpy, ev.xmap.window, &wa) &&
-                            !wa.override_redirect &&
-                            wa.class == InputOutput &&
-                            wa.map_state == IsViewable)
-                    {
-                        if(selmon)
-                        {
-                            XMoveWindow(dpy, ev.xmap.window, selmon->x + pad, selmon->y + hpad);
-                        }
-                        XSetInputFocus(dpy, ev.xmap.window, RevertToPointerRoot, CurrentTime);
-                    }
-                    /* fall through */
-                }
-            case UnmapNotify:
-            case DestroyNotify:
-                if (mode == TILE || mode == 0) tile(NULL);
-                else if (mode == MONOCLE) monocle(NULL);
-                break;
-        }
+        manage(ev);
 
         if(ev.type == KeyPress)
         {
@@ -728,6 +780,9 @@ int main(void)
         {
             if (ev.xbutton.subwindow != None)
             {
+
+                updateSelmon();
+
                 if (ev.xbutton.button == 1)
                 {
                     XRaiseWindow(dpy, ev.xbutton.subwindow);
