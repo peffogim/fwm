@@ -597,16 +597,13 @@ int main(void)
         { XKeysymToKeycode(dpy, XStringToKeysym("q")), MODMASK|ShiftMask, closeWin, { .win = None, .av = NULL } },
         { XKeysymToKeycode(dpy, XStringToKeysym("f")), MODMASK, monocle, { .win = None, .av = NULL } },
 
-        // finder dec
         { XKeysymToKeycode(dpy, XStringToKeysym("d")), MODMASK, spawn, 
             { .win = None, .av = (char *[]){"dmenu_run", NULL} } 
         },
-        // terminal dec
         { XKeysymToKeycode(dpy, XStringToKeysym("Return")), MODMASK, spawn, 
             { .win = None, .av = (char *[]){"xterm", NULL} } 
         },
 
-        // tiling and resize
         { XKeysymToKeycode(dpy, XStringToKeysym("t")), MODMASK, tile, 
             { .win = None, .av = NULL } 
         },
@@ -617,7 +614,6 @@ int main(void)
             { .win = None, .av = NULL, .step = -30} 
         },
 
-        // move focus
         { XKeysymToKeycode(dpy, XStringToKeysym("h")), MODMASK, moveFocus, 
             { .win = None, .av = NULL, .step = -1 } 
         },
@@ -625,7 +621,6 @@ int main(void)
             { .win = None, .av = NULL, .step = +1 } 
         },
 
-        // move focus
         { XKeysymToKeycode(dpy, XStringToKeysym("h")), MODMASK|ShiftMask, moveClient, 
             { .win = None, .av = NULL, .step = -1 } 
         },
