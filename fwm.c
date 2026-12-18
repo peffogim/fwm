@@ -229,15 +229,15 @@ static void insertClient(Window locclient[MAXENTRY], unsigned int *locclientLen,
     XWindowAttributes wa;
     if (!XGetWindowAttributes(dpy, win, &wa)) return;
 
-    if (wa.override_redirect || wa.class != InputOutput || wa.map_state != IsViewable) return;
+    if(wa.override_redirect || wa.class != InputOutput || wa.map_state != IsViewable) return;
 
-    for (unsigned int i = 0; i < *locclientLen; i++)
+    for(unsigned int i = 0; i < *locclientLen; i++)
     {
         if (locclient[i] == win) return;
     }
 
 
-    for (unsigned int i = *locclientLen; i > 0; i--)
+    for(unsigned int i = *locclientLen; i > 0; i--)
     {
         locclient[i] = locclient[i - 1];
     }
@@ -711,10 +711,6 @@ int main(void)
         XGrabKey(dpy, keybs[i].keycode, keybs[i].mask, DefaultRootWindow(dpy), True, GrabModeAsync, GrabModeAsync);
     }
 
-
-    XGrabButton(dpy, 1, 0, DefaultRootWindow(dpy), True,
-            ButtonPressMask, GrabModeSync, GrabModeAsync, None, None);
-
     XGrabButton(dpy, 1, MODMASK, DefaultRootWindow(dpy), True,
             ButtonPressMask|ButtonReleaseMask|PointerMotionMask, GrabModeAsync, GrabModeAsync, None, None);
 
@@ -766,18 +762,14 @@ int main(void)
         }
         else if(ev.type == ButtonPress)
         {
-            if (ev.xbutton.subwindow != None)
+            if(ev.xbutton.subwindow != None)
             {
 
                 updateSelmon();
 
-                if (ev.xbutton.button == 1)
-                {
-                    XRaiseWindow(dpy, ev.xbutton.subwindow);
-                    XSetInputFocus(dpy, ev.xbutton.subwindow, RevertToPointerRoot, ev.xbutton.time);
-                }
+                XSetInputFocus(dpy, ev.xbutton.subwindow, RevertToPointerRoot, CurrentTime);
 
-                if (ev.xbutton.state == MODMASK && (ev.xbutton.button == 1 || ev.xbutton.button == 3))
+                if(ev.xbutton.button == 1 || ev.xbutton.button == 3)
                 {
                     XGetWindowAttributes(dpy, ev.xbutton.subwindow, &attr);
                     start = ev.xbutton;
