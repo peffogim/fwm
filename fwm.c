@@ -11,9 +11,6 @@
 #include <sys/wait.h>
 
 // TODO
-// fare il focus al posto che 
-// in close win sulla notifica
-//
 // ed capire come captare anche le combinazioni con numlock
 
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
@@ -22,9 +19,8 @@
 
 #define TILE 1
 #define MONOCLE 2
-#define FLOATING 3
 
-int mode = 0;
+int mode = TILE;
 
 unsigned int pad = 10, hpad = 30;
 
@@ -119,20 +115,16 @@ static bool winInMon(Window win, struct monit mon)
 static void updateSelmon()
 {
     int tempx = 0, tempy = 0;
-    int win_x = 0, win_y = 0;
-    unsigned int mask = 0;
-    Window root_return, child_return;
 
-    if (XQueryPointer(dpy, DefaultRootWindow(dpy),
-                &root_return, &child_return,
-                &tempx, &tempy,
-                &win_x, &win_y,
-                &mask))
-    {
-        // x e y sono le coordinate assolute rispetto alla root window (intero schermo/Xinerama)
-        // win_x e win_y sono relative alla finestra passata (qui DefaultRootWindow, quindi uguali a x e y)
-        // child_return è la finestra figlia diretta sotto il cursore (se presente)
-    }
+    Window focuswin = getFocusedWindow(), root;
+    int x, y;
+    unsigned int w, h, border_width = 0, depth = 0;
+    
+    if (!XGetGeometry(dpy, focuswin, &root, &x, &y, &w, &h, &border_width, &depth)) return;
+
+    tempx = x + w / 2;
+    tempy = y + h / 2;
+
 
     //printf("\n\n");
     for (unsigned int i = 0; i < monLen; i++) 
@@ -522,24 +514,6 @@ void closeWin(struct args *arg)
         XDestroyWindow(dpy, subwin);
     }
 
-    Window locclient[MAXENTRY];
-    unsigned int locclientLen = 0;
-
-    clientInMon(locclient, &locclientLen, *selmon);
-
-    int idxCurrClient = 0;
-
-    for(unsigned int i = 0; i < locclientLen; i++)
-    {
-        if(locclient[i] != subwin) 
-        {
-            idxCurrClient = i;
-            break;
-        }
-    }
-
-    if(locclientLen > 1) XSetInputFocus(dpy, locclient[idxCurrClient], RevertToPointerRoot, CurrentTime);
-
     XFlush(dpy);
 }
 
@@ -593,7 +567,7 @@ void manage(XEvent ev)
             {
             XConfigureRequestEvent *cr = &ev.xconfigurerequest;
 
-                if (isClient(cr->window) && mode != FLOATING)
+                if (isClient(cr->window))
                 {
                     XWindowAttributes a;
                     if (XGetWindowAttributes(dpy, cr->window, &a))
@@ -651,6 +625,18 @@ void manage(XEvent ev)
             break;
         case DestroyNotify:
             removeClient(client, &clientLen, ev.xdestroywindow.window);
+
+            {
+                updateSelmon();
+
+                Window locclient[MAXENTRY];
+                unsigned int locclientLen = 0;
+
+                clientInMon(locclient, &locclientLen, *selmon);
+
+                if(locclientLen > 0) XSetInputFocus(dpy, locclient[locclientLen - 1], RevertToPointerRoot, CurrentTime);
+            }
+
             if (mode == TILE || mode == 0) tile(NULL);
             else if (mode == MONOCLE) monocle(NULL);
 
@@ -740,7 +726,6 @@ int main(void)
     scan(client, &clientLen);
     getMonitor(mon, &monLen);
 
-
     if (monLen == 0) 
     {
         mon[0] = (struct monit){ 0, 0, 0,
@@ -806,8 +791,6 @@ int main(void)
             // difference against start cursor cordinate
             // calculate the new dimension, if we were pressing
             // button1 otherwise the new pose
-
-            mode = FLOATING;
 
             int xdiff = ev.xmotion.x_root - start.x_root;
             int ydiff = ev.xmotion.y_root - start.y_root;

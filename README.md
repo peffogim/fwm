@@ -1,7 +1,7 @@
 easy and non-deterministic window manager.
 i mean for what i tested it worked good
 
-i implemented tiling, monocle, floating
+i implemented tiling, monocle, floating(it is not a real mode but yeah)
 and handle multi monitor.
 i tested on 2 monitor, it worked good.
 
