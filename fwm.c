@@ -13,6 +13,9 @@
 // TODO
 // ed capire come captare anche le combinazioni con numlock
 
+Atom wmProtocols;
+Atom wmDeleteWindow;
+
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define MODMASK Mod1Mask
 #define MAXENTRY 30
@@ -380,7 +383,7 @@ static void scan(Window cls[MAXENTRY], unsigned int *clsLen)
 }
 
 
-static bool supportDelete(Display *dpy, Window win, Atom wm_delete_window) 
+static bool supportDelete(Display *dpy, Window win, Atom wmDeleteWindow) 
 {
     Atom *protocols = NULL;
     int count = 0;
@@ -390,7 +393,7 @@ static bool supportDelete(Display *dpy, Window win, Atom wm_delete_window)
     {
         for(int i = 0; i < count; i++) 
         {
-            if(protocols[i] == wm_delete_window) 
+            if(protocols[i] == wmDeleteWindow) 
             {
                 supported = true;
                 break;
@@ -494,17 +497,14 @@ void closeWin(struct args *arg)
     Window subwin = getFocusedWindow();
     if (subwin == None || subwin == DefaultRootWindow(dpy)) return;
 
-    Atom wm_protocols = XInternAtom(dpy, "WM_PROTOCOLS", False);
-    Atom wm_delete_window = XInternAtom(dpy, "WM_DELETE_WINDOW", False);
-
-    if (supportDelete(dpy, subwin, wm_delete_window))
+    if (supportDelete(dpy, subwin, wmDeleteWindow))
     {
         XEvent msg = {0};
         msg.xclient.type = ClientMessage;
         msg.xclient.window = subwin;
-        msg.xclient.message_type = wm_protocols;
+        msg.xclient.message_type = wmProtocols;
         msg.xclient.format = 32;
-        msg.xclient.data.l[0] = (long)wm_delete_window;
+        msg.xclient.data.l[0] = (long)wmDeleteWindow;
         msg.xclient.data.l[1] = CurrentTime;
 
         XSendEvent(dpy, subwin, False, NoEventMask, &msg);
@@ -611,47 +611,70 @@ void manage(XEvent ev)
                     }
                     XSetInputFocus(dpy, ev.xmap.window, RevertToPointerRoot, CurrentTime);
 
-                    if (mode == TILE || mode == 0) tile(NULL);
+                    if (mode == TILE ) tile(NULL);
                     else if (mode == MONOCLE) monocle(NULL);
                 }
             }
             break;
 
         case UnmapNotify:
+            if(!isClient(ev.xunmap.window)) break;
             removeClient(client, &clientLen, ev.xunmap.window);
-            if (mode == TILE || mode == 0) tile(NULL);
+            if (mode == TILE ) tile(NULL);
             else if (mode == MONOCLE) monocle(NULL);
 
             break;
         case DestroyNotify:
+            if(!isClient(ev.xdestroywindow.window)) break;
             removeClient(client, &clientLen, ev.xdestroywindow.window);
-
             {
                 updateSelmon();
 
                 Window locclient[MAXENTRY];
                 unsigned int locclientLen = 0;
 
-                clientInMon(locclient, &locclientLen, *selmon);
+                if(selmon)
+                {
+                    clientInMon(locclient, &locclientLen, *selmon);
+                }
+
 
                 if(locclientLen > 0) XSetInputFocus(dpy, locclient[locclientLen - 1], RevertToPointerRoot, CurrentTime);
             }
 
-            if (mode == TILE || mode == 0) tile(NULL);
+            if (mode == TILE) tile(NULL);
             else if (mode == MONOCLE) monocle(NULL);
 
             break;
     }
 }
 
+void moveClientInMon(struct args *arg)
+{
+    updateSelmon();
+
+    if(arg->step < (int)monLen)
+    {
+        Window focusWin = getFocusedWindow();
+
+        if(focusWin == None || focusWin == DefaultRootWindow(dpy)) return;
+
+        XMoveWindow(dpy, focusWin, mon[arg->step].x + pad, mon[arg->step].y + hpad);
+        XSetInputFocus(dpy, focusWin, RevertToPointerRoot, CurrentTime);
+
+        if (mode == TILE) tile(NULL);
+        else if (mode == MONOCLE) monocle(NULL);
+    }
+}
+
 int main(void)
 {
-    XWindowAttributes attr;
-
-    XButtonEvent start;
     XEvent ev;
 
     if(!(dpy = XOpenDisplay(0x0))) return 1;
+
+    wmProtocols = XInternAtom(dpy, "WM_PROTOCOLS", False);
+    wmDeleteWindow = XInternAtom(dpy, "WM_DELETE_WINDOW", False);
 
     XSetErrorHandler(handleXError);
     XSelectInput(dpy, DefaultRootWindow(dpy), SubstructureRedirectMask | SubstructureNotifyMask);
@@ -701,6 +724,13 @@ int main(void)
         { XKeysymToKeycode(dpy, XStringToKeysym("l")), MODMASK|ShiftMask, moveClient, 
             { .av = NULL, .step = +1 } 
         },
+
+        { XKeysymToKeycode(dpy, XStringToKeysym("1")), MODMASK|ShiftMask|ControlMask, moveClientInMon, 
+            { .av = NULL, .step = 0 } 
+        },
+        { XKeysymToKeycode(dpy, XStringToKeysym("2")), MODMASK|ShiftMask|ControlMask, moveClientInMon, 
+            { .av = NULL, .step = 1 } 
+        },
     };
 
     int kblen = sizeof(keybs) / sizeof(struct keyb);
@@ -713,11 +743,6 @@ int main(void)
 
     XGrabButton(dpy, 1, MODMASK, DefaultRootWindow(dpy), True,
             ButtonPressMask|ButtonReleaseMask|PointerMotionMask, GrabModeAsync, GrabModeAsync, None, None);
-
-    XGrabButton(dpy, 3, MODMASK, DefaultRootWindow(dpy), True,
-            ButtonPressMask|ButtonReleaseMask|PointerMotionMask, GrabModeAsync, GrabModeAsync, None, None);
-
-    start.subwindow = None;
 
     scan(client, &clientLen);
     getMonitor(mon, &monLen);
@@ -764,43 +789,10 @@ int main(void)
         {
             if(ev.xbutton.subwindow != None)
             {
-
-                updateSelmon();
-
                 XSetInputFocus(dpy, ev.xbutton.subwindow, RevertToPointerRoot, CurrentTime);
-
-                if(ev.xbutton.button == 1 || ev.xbutton.button == 3)
-                {
-                    XGetWindowAttributes(dpy, ev.xbutton.subwindow, &attr);
-                    start = ev.xbutton;
-                }
             }
-
-            XAllowEvents(dpy, ReplayPointer, ev.xbutton.time);
         }
-        else if(ev.type == MotionNotify && start.subwindow != None)
-        {
-            // difference against start cursor cordinate
-            // calculate the new dimension, if we were pressing
-            // button1 otherwise the new pose
 
-            int xdiff = ev.xmotion.x_root - start.x_root;
-            int ydiff = ev.xmotion.y_root - start.y_root;
-            XMoveResizeWindow(dpy, start.subwindow,
-                    attr.x + (start.button==1 ? xdiff : 0),
-                    attr.y + (start.button==1 ? ydiff : 0),
-                    MAX(1, attr.width + (start.button==3 ? xdiff : 0)),
-                    MAX(1, attr.height + (start.button==3 ? ydiff : 0)));
-
-        }
-        else if(ev.type == ButtonRelease)
-        {
-            // if we stopped moving the subwindow
-            // we set it to none to avoid
-            // weird behavior
-
-            start.subwindow = None;
-        }
 
         //printf("\n\n");
         //for(unsigned int i = 0; i < clientLen; i++)
@@ -818,6 +810,5 @@ int main(void)
         //}
         //printf("%d\n", monLen);
         //printf("puntatore monitor attivo(%p)\n\n", selmon);
-
     }
 }
