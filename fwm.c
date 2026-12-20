@@ -25,8 +25,9 @@ Atom wmDeleteWindow;
 
 int mode = TILE;
 
-unsigned int pad = 10, hpad = 30;
+unsigned int pad = 20, hpad = 30;
 
+// stack fact
 double sfact = 0.5;
 
 Display * dpy;
@@ -304,6 +305,14 @@ void tile(struct args *arg)
     w = selmon->w;
     h = selmon->h;
 
+    // area let to the rightest window
+    // that i handle as the "master"
+    // so the area that he cover is the actual monitor area
+    // less the stack one
+    //
+    // the stack is to the left, where the new window append;
+    // the right is where the oldest live
+
     int masterArea = w - (sfact * w);
 
     if(locclientLen == 0 || ((w - masterArea) / locclientLen) < 1) return;
@@ -546,9 +555,30 @@ void spawn(struct args *arg)
 
 static bool isClient(Window w)
 {
+    //printf("\nisclient\n");
     for (unsigned int i = 0; i < clientLen; i++)
+    {
+        //printf("loop window(%d)\n", (int)client[i]);
         if (client[i] == w) return true;
+    }
+    //printf("\nisclient\n");
     return false;
+}
+
+static void reassignFocus()
+{
+    updateSelmon();
+
+    Window locclient[MAXENTRY];
+    unsigned int locclientLen = 0;
+
+    if(selmon)
+    {
+        clientInMon(locclient, &locclientLen, *selmon);
+    }
+
+    //printf("locclientLen(%d)\n", locclientLen);
+    if(locclientLen > 0) XSetInputFocus(dpy, locclient[locclientLen - 1], RevertToPointerRoot, CurrentTime);
 }
 
 void manage(XEvent ev)
@@ -618,33 +648,12 @@ void manage(XEvent ev)
             break;
 
         case UnmapNotify:
-            if(!isClient(ev.xunmap.window)) break;
-            removeClient(client, &clientLen, ev.xunmap.window);
-            if (mode == TILE ) tile(NULL);
-            else if (mode == MONOCLE) monocle(NULL);
-
-            break;
         case DestroyNotify:
             if(!isClient(ev.xdestroywindow.window)) break;
             removeClient(client, &clientLen, ev.xdestroywindow.window);
-            {
-                updateSelmon();
-
-                Window locclient[MAXENTRY];
-                unsigned int locclientLen = 0;
-
-                if(selmon)
-                {
-                    clientInMon(locclient, &locclientLen, *selmon);
-                }
-
-
-                if(locclientLen > 0) XSetInputFocus(dpy, locclient[locclientLen - 1], RevertToPointerRoot, CurrentTime);
-            }
-
+            reassignFocus();
             if (mode == TILE) tile(NULL);
             else if (mode == MONOCLE) monocle(NULL);
-
             break;
     }
 }
