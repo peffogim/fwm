@@ -35,7 +35,12 @@ double sfact = 0.5;
 
 Display * dpy;
 
-Window client[MAXENTRY];
+struct client
+{
+    Window win;
+};
+
+struct client clients[MAXENTRY];
 unsigned int clientLen;
 
 struct monit
@@ -183,7 +188,7 @@ static int handleXError(Display *d, XErrorEvent *e) {
     return 0;
 }
 
-static void defrag(Window cls[MAXENTRY], unsigned int *clsLen)
+static void defrag(struct client cls[MAXENTRY], unsigned int *clsLen)
 {
     if (clsLen == NULL) return;
 
@@ -192,15 +197,15 @@ static void defrag(Window cls[MAXENTRY], unsigned int *clsLen)
 
     for (unsigned int i = 0; i < limit; i++) 
     {
-        if (cls[i] != None) cls[writeIdx++] = cls[i];
+        if (cls[i].win != None) cls[writeIdx++] = cls[i];
     }
 
-    for (unsigned int i = writeIdx; i < MAXENTRY; i++) cls[i] = None;
+    for (unsigned int i = writeIdx; i < MAXENTRY; i++) cls[i].win = None;
 
     *clsLen = writeIdx;
 }
 
-static void clientInMon(Window locclient[MAXENTRY], unsigned int *locclientLen, struct monit mon)
+static void clientInMon(struct client locclient[MAXENTRY], unsigned int *locclientLen, struct monit mon)
 {
     *locclientLen = 0;
 
@@ -210,23 +215,24 @@ static void clientInMon(Window locclient[MAXENTRY], unsigned int *locclientLen, 
 
     for(unsigned int i = 0; i < clientLen; i++)
     {
-        if(winInMon(client[i], mon))
+        if(winInMon(clients[i].win, mon))
         {
-            if(client[i] == None) continue;
-            if (!XGetGeometry(dpy, client[i], &root, &x, &y, &w, &h, &borderWidth, &depth))
+            if(clients[i].win == None) continue;
+            if (!XGetGeometry(dpy, clients[i].win, &root, &x, &y, &w, &h, &borderWidth, &depth))
             {
-                client[i] = None;
+                clients[i].win = None;
             }else
             {
-                locclient[(*locclientLen)++] = client[i];
+                locclient[(*locclientLen)++] = clients[i];
             }
         }
     }
 
     defrag(locclient, locclientLen);
+    defrag(clients, &clientLen);
 }
 
-static void insertClient(Window locclient[MAXENTRY], unsigned int *locclientLen, Window win)
+static void insertClient(struct client locclient[MAXENTRY], unsigned int *locclientLen, Window win)
 {
 
     if (!locclient || !locclientLen) return;
@@ -241,7 +247,7 @@ static void insertClient(Window locclient[MAXENTRY], unsigned int *locclientLen,
 
     for(unsigned int i = 0; i < *locclientLen; i++)
     {
-        if (locclient[i] == win) return;
+        if (locclient[i].win == win) return;
     }
 
 
@@ -250,19 +256,19 @@ static void insertClient(Window locclient[MAXENTRY], unsigned int *locclientLen,
         locclient[i] = locclient[i - 1];
     }
 
-    locclient[0] = win;
+    locclient[0].win = win;
     (*locclientLen)++;
 
 }
 
-static void removeClient(Window locclient[MAXENTRY], unsigned int *locclientLen, Window win)
+static void removeClient(struct client locclient[MAXENTRY], unsigned int *locclientLen, Window win)
 {
     bool removed = false;
     for (unsigned int i = 0; i < *locclientLen; i++)
     {
-        if (locclient[i] == win)
+        if (locclient[i].win == win)
         {
-            locclient[i] = None;
+            locclient[i].win = None;
             removed = true;
         }
     }
@@ -294,7 +300,7 @@ void tile(struct args *arg)
     updateSelmon();
     unsigned int w, h;
 
-    Window locclient[MAXENTRY];
+    struct client locclient[MAXENTRY];
     unsigned int locclientLen = 0;
 
     clientInMon(locclient, &locclientLen, *selmon);
@@ -319,7 +325,7 @@ void tile(struct args *arg)
 
     int masterArea = w - (sfact * w);
 
-    if(locclientLen == 0 || ((w - masterArea) / locclientLen) < 1) return;
+    if(locclientLen == 0 || (((int)w - masterArea) / (int)locclientLen - 1) < 1) return;
 
 
     int widthclient = ((int)w - masterArea) / ((int)locclientLen - 1) - (int)pad;
@@ -328,14 +334,14 @@ void tile(struct args *arg)
 
     for(unsigned int i = 0; i < locclientLen - 1; i++)
     {
-        if(locclient[i] == None) continue;
+        if(locclient[i].win == None) continue;
 
         //printf("%d\n", pad / 2 + i);
         //printf("%d\n", hpad / 2);
         //printf("%d\n", w / clientLen - pad);
         //printf("%d\n", h - hpad);
 
-        XMoveResizeWindow(dpy, locclient[i],
+        XMoveResizeWindow(dpy, locclient[i].win,
                 selmon->x + pad / 2 + ((widthclient + pad) * i),
                 selmon->y + hpad / 2,
                 widthclient,
@@ -344,9 +350,9 @@ void tile(struct args *arg)
 
     }
 
-    if(locclient[locclientLen - 1] == None) return;
+    if(locclient[locclientLen - 1].win == None) return;
 
-    XMoveResizeWindow(dpy, locclient[locclientLen - 1],
+    XMoveResizeWindow(dpy, locclient[locclientLen - 1].win,
             selmon->x + pad / 2 + ((int)w - (int)masterArea),
             selmon->y + hpad / 2,
             ((int)w - ((int)w - masterArea)) - (int)pad,
@@ -369,7 +375,7 @@ void resize(struct args *arg)
 }
 
 
-static void scan(Window cls[MAXENTRY], unsigned int *clsLen)
+static void scan(struct client cls[MAXENTRY], unsigned int *clsLen)
 {
     Window root = DefaultRootWindow(dpy);
     Window root_return, parent_return, *wins = NULL;
@@ -387,7 +393,7 @@ static void scan(Window cls[MAXENTRY], unsigned int *clsLen)
                 a.map_state == IsViewable
           )
         {
-            cls[len++] = wins[i];
+            cls[len++].win = wins[i];
         }
     }
 
@@ -422,7 +428,7 @@ void moveFocus(struct args *arg)
 {
     updateSelmon();
 
-    Window locclient[MAXENTRY];
+    struct client locclient[MAXENTRY];
     unsigned int locclientLen;
     clientInMon(locclient, &locclientLen, *selmon);
 
@@ -433,7 +439,7 @@ void moveFocus(struct args *arg)
 
     for(unsigned int i = 0; i < locclientLen; i++)
     {
-        if(locclient[i] == focusWin) 
+        if(locclient[i].win == focusWin) 
         {
             idxCurrClient = i;
             break;
@@ -445,7 +451,7 @@ void moveFocus(struct args *arg)
 
     //printf("\n\nselmon->idxCurrClient %d\n\n", selmon->idxCurrClient);
 
-    XSetInputFocus(dpy, locclient[idxCurrClient], RevertToPointerRoot, CurrentTime);
+    XSetInputFocus(dpy, locclient[idxCurrClient].win, RevertToPointerRoot, CurrentTime);
 
     if(mode == MONOCLE) monocle(NULL);
 
@@ -455,7 +461,7 @@ void moveClient(struct args *arg)
 {
     updateSelmon();
 
-    Window locclient[MAXENTRY];
+    struct client locclient[MAXENTRY];
     unsigned int locclientLen;
     clientInMon(locclient, &locclientLen, *selmon);
 
@@ -470,7 +476,7 @@ void moveClient(struct args *arg)
 
     for(unsigned int i = 0; i < locclientLen; i++)
     {
-        if(locclient[i] == focusWin) 
+        if(locclient[i].win == focusWin) 
         {
             idxCurrClient = i;
             break;
@@ -484,13 +490,13 @@ void moveClient(struct args *arg)
 
     for(unsigned int i = 0; i < clientLen; i++)
     {
-        if(client[i] == locclient[newidx])
+        if(clients[i].win == locclient[newidx].win)
         {
-            client[i] = locclient[oldidx];
+            clients[i].win = locclient[oldidx].win;
 
-        }else if(client[i] == locclient[oldidx])
+        }else if(clients[i].win == locclient[oldidx].win)
         {
-            client[i] = locclient[newidx];
+            clients[i].win = locclient[newidx].win;
         }
     }
 
@@ -563,7 +569,7 @@ static bool isClient(Window w)
     for (unsigned int i = 0; i < clientLen; i++)
     {
         //printf("loop window(%d)\n", (int)client[i]);
-        if (client[i] == w) return true;
+        if (clients[i].win == w) return true;
     }
     //printf("\nisclient\n");
     return false;
@@ -573,7 +579,7 @@ static void reassignFocus()
 {
     updateSelmon();
 
-    Window locclient[MAXENTRY];
+    struct client locclient[MAXENTRY];
     unsigned int locclientLen = 0;
 
     if(selmon)
@@ -582,15 +588,15 @@ static void reassignFocus()
     }
 
     //printf("locclientLen(%d)\n", locclientLen);
-    if(locclientLen > 0) XSetInputFocus(dpy, locclient[locclientLen - 1], RevertToPointerRoot, CurrentTime);
+    if(locclientLen > 0) XSetInputFocus(dpy, locclient[locclientLen - 1].win, RevertToPointerRoot, CurrentTime);
 }
 
 static void unmanageClients()
 {
     for(unsigned int i = 0; i < clientLen; i++)
     {
-        XUngrabButton(dpy, AnyButton, AnyModifier, client[i]);
-        XUngrabKey(dpy, AnyKey, AnyModifier, client[i]);
+        XUngrabButton(dpy, AnyButton, AnyModifier, clients[i].win);
+        XUngrabKey(dpy, AnyKey, AnyModifier, clients[i].win);
     }
 }
 
@@ -663,7 +669,7 @@ void manage(XEvent ev)
                         wa.map_state == IsViewable)
                 {
                     updateSelmon();
-                    insertClient(client, &clientLen, ev.xmap.window);
+                    insertClient(clients, &clientLen, ev.xmap.window);
 
                     if(selmon)
                     {
@@ -679,8 +685,10 @@ void manage(XEvent ev)
 
         case UnmapNotify:
         case DestroyNotify:
-            if(!isClient(ev.xdestroywindow.window)) break;
-            removeClient(client, &clientLen, ev.xdestroywindow.window);
+            Window w = (ev.type == UnmapNotify) ? ev.xunmap.window : ev.xdestroywindow.window;
+
+            if(!isClient(w)) break;
+            removeClient(clients, &clientLen, w);
             reassignFocus();
             if (mode == TILE) tile(NULL);
             else if (mode == MONOCLE) monocle(NULL);
@@ -789,7 +797,7 @@ int main(void)
     XGrabButton(dpy, 1, MODMASK, DefaultRootWindow(dpy), True,
             ButtonPressMask|ButtonReleaseMask|PointerMotionMask, GrabModeAsync, GrabModeAsync, None, None);
 
-    scan(client, &clientLen);
+    scan(clients, &clientLen);
     getMonitor(mon, &monLen);
 
     if (monLen == 0) 
@@ -802,12 +810,12 @@ int main(void)
 
     if (monLen > 0) 
     {
-        Window locclient[MAXENTRY];
+        struct client locclient[MAXENTRY];
         unsigned int locclientLen = 0;
         clientInMon(locclient, &locclientLen, mon[0]);
         if (locclientLen > 0)
         {
-            XSetInputFocus(dpy, locclient[0], RevertToPointerRoot, CurrentTime);
+            XSetInputFocus(dpy, locclient[0].win, RevertToPointerRoot, CurrentTime);
         }
     }
 
