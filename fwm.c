@@ -698,7 +698,7 @@ void moveClientInMon(struct args *arg)
 
         if(focusWin == None || focusWin == DefaultRootWindow(dpy)) return;
 
-        XMoveWindow(dpy, focusWin, mon[arg->step].x + pad, mon[arg->step].y + hpad);
+        XMoveResizeWindow(dpy, focusWin, mon[arg->step].x + pad, mon[arg->step].y + hpad, 1, 1);
         XSetInputFocus(dpy, focusWin, RevertToPointerRoot, CurrentTime);
 
         if (mode == TILE) tile(NULL);

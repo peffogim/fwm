@@ -1,15 +1,13 @@
-and handle multi monitor.
-i tested on 2 monitor, it worked good.
-easy and non-deterministic window manager.
-i mean for what i tested it worked good
+# finesse
 
-i implemented tiling, monocle
+A minimal, hackable window manager built in about a week.
 
-does not have workspaces,
+## Features
 
-use xinerama for handling monitor.
+- **Layouts:** Supports `tiling` and `monocle` modes
+- **Multi-monitor:** Handled via Xinerama
+- **Workspaces:** Not yet implemented
 
-this is "finesse window manager" did in like a week.
+## Status
 
-does not expect a ready to use window manager, for that 
-go here: https://dwm.suckless.org/
+Active development is ongoing—this is just the starting point for now.
