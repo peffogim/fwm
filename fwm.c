@@ -20,12 +20,15 @@ Atom wmDeleteWindow;
 #define MODMASK Mod1Mask
 #define MAXENTRY 30
 
-#define TILE 1
-#define MONOCLE 2
+enum modes
+{
+    TILE,
+    MONOCLE
+};
 
-int mode = TILE;
+enum modes mode = TILE;
 
-unsigned int pad = 20, hpad = 30;
+unsigned int pad = 10, hpad = 30;
 
 // stack fact
 double sfact = 0.5;
@@ -48,6 +51,7 @@ unsigned int monLen;
 
 struct args
 {
+    struct monit m;
     char **av;
     int step;
 };
@@ -581,6 +585,32 @@ static void reassignFocus()
     if(locclientLen > 0) XSetInputFocus(dpy, locclient[locclientLen - 1], RevertToPointerRoot, CurrentTime);
 }
 
+static void unmanageClients()
+{
+    for(unsigned int i = 0; i < clientLen; i++)
+    {
+        XUngrabButton(dpy, AnyButton, AnyModifier, client[i]);
+        XUngrabKey(dpy, AnyKey, AnyModifier, client[i]);
+    }
+}
+
+void quit(struct args *arg)
+{
+    if(!dpy) return;
+
+    Window root = DefaultRootWindow(dpy);
+    XSetErrorHandler(NULL);
+
+    XUngrabKey(dpy, AnyKey, AnyModifier, root);
+    XUngrabButton(dpy, AnyButton, AnyModifier, root);
+    XSelectInput(dpy, root, NoEventMask);
+
+    unmanageClients();
+
+    XSync(dpy, False);
+    XCloseDisplay(dpy);
+}
+
 void manage(XEvent ev)
 {
 
@@ -662,7 +692,7 @@ void moveClientInMon(struct args *arg)
 {
     updateSelmon();
 
-    if(arg->step < (int)monLen)
+    if(arg->step < (int)monLen && arg->step >= 0)
     {
         Window focusWin = getFocusedWindow();
 
@@ -695,18 +725,24 @@ int main(void)
     struct keyb keybs[] = 
     {
         { XKeysymToKeycode(dpy, XStringToKeysym("q")), MODMASK|ShiftMask, closeWin,
-            { .av = NULL } },
+            { .av = NULL } 
+        },
+
         { XKeysymToKeycode(dpy, XStringToKeysym("f")), MODMASK, monocle,
-            { .av = NULL } },
+            { .av = NULL } 
+        },
+        { XKeysymToKeycode(dpy, XStringToKeysym("t")), MODMASK, tile, 
+            { .av = NULL } 
+        },
 
         { XKeysymToKeycode(dpy, XStringToKeysym("d")), MODMASK, spawn, 
             { .av = (char *[]){"dmenu_run", NULL} } 
         },
         { XKeysymToKeycode(dpy, XStringToKeysym("Return")), MODMASK, spawn, 
-            { .av = (char *[]){"xterm", NULL} } 
+            { .av = (char *[]){"alacritty", NULL} } 
         },
 
-        { XKeysymToKeycode(dpy, XStringToKeysym("t")), MODMASK, tile, 
+        { XKeysymToKeycode(dpy, XStringToKeysym("e")), MODMASK|ShiftMask, quit, 
             { .av = NULL } 
         },
         
