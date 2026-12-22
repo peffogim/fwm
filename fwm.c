@@ -29,7 +29,7 @@ enum modes
 
 enum modes mode = TILE;
 
-unsigned int pad = 10, hpad = 30;
+unsigned int pad = 10, hpad = 60;
 
 // stack fact
 double sfact = 0.5;
@@ -193,17 +193,13 @@ static void clientInMon(struct client locclient[MAXENTRY], unsigned int *locclie
 {
     *locclientLen = 0;
 
-    //printf("\n\n");
     for(unsigned int i = 0; i < clientLen; i++)
     {
-        //printf("clients[i].actualMon(%p)\n", clients[i].actualMon);
-        //printf("&mon(%p)\n", mon);
         if(clients[i].actualMon == mon)
         {
             locclient[(*locclientLen)++] = clients[i];
         }
     }
-    //printf("\n\n");
 
     defrag(locclient, locclientLen);
 }
@@ -298,12 +294,6 @@ static void tileInMon(struct monit *mon)
 
     clientInMon(locclient, &locclientLen, mon);
 
-    //printf("\nmon a cui faccio tile(%p)\n", mon);
-    //printf("finestre che ne fanno parte(%d)\n", locclientLen);
-
-    //printf("\n\ndentro tile\n");
-    //printf("numero di client(%d)\n", locclientLen);
-
     if(locclientLen == 1) 
     {
         monocleInMon(mon);
@@ -332,11 +322,6 @@ static void tileInMon(struct monit *mon)
     for(unsigned int i = 0; i < locclientLen - 1; i++)
     {
         if(locclient[i].win == None) continue;
-
-        //printf("%d\n", pad / 2 + i);
-        //printf("%d\n", hpad / 2);
-        //printf("%d\n", w / clientLen - pad);
-        //printf("%d\n", h - hpad);
 
         XMoveResizeWindow(dpy, locclient[i].win,
                 mon->x + pad / 2 + ((widthclient + pad) * i),
@@ -458,8 +443,6 @@ void moveFocus(struct args *arg)
     int n = (int)locclientLen;
     idxCurrClient = (idxCurrClient + arg->step + n) % n;
 
-    //printf("\n\nselmon->idxCurrClient %d\n\n", selmon->idxCurrClient);
-
     XSetInputFocus(dpy, locclient[idxCurrClient].win, RevertToPointerRoot, CurrentTime);
 
     if(mode == MONOCLE) monocle(NULL);
@@ -475,10 +458,6 @@ void moveClient(struct args *arg)
     clientInMon(locclient, &locclientLen, selmon);
 
     if (locclientLen == 0) return;
-
-    //printf("changing\n");
-    //for(int i = 0; i < locclientLen; i++) printf("locclient[i](%d)\n", (int)locclient[i]);
-    //printf("\n");
 
     Window focusWin = getFocusedWindow();
     int idxCurrClient = 0;
@@ -515,8 +494,6 @@ void moveClient(struct args *arg)
 void closeWin(struct args *arg)
 {
     updateSelmon();
-
-    //printf("\nprima di rompere selmon->idxCurrClient(%d)\n", selmon->idxCurrClient);
 
     Window subwin = getFocusedWindow();
     if (subwin == None || subwin == DefaultRootWindow(dpy)) return;
@@ -570,13 +547,10 @@ void spawn(struct args *arg)
 
 static bool isClient(Window w)
 {
-    //printf("\nisclient\n");
     for (unsigned int i = 0; i < clientLen; i++)
     {
-        //printf("loop window(%d)\n", (int)client[i]);
         if (clients[i].win == w) return true;
     }
-    //printf("\nisclient\n");
     return false;
 }
 
@@ -651,7 +625,7 @@ void manage(XEvent ev)
             {
                 XConfigureRequestEvent *cr = &ev.xconfigurerequest;
 
-                if (isClient(cr->window))
+                if(isClient(cr->window))
                 {
                     XWindowAttributes a;
                     if (XGetWindowAttributes(dpy, cr->window, &a))
