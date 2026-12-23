@@ -29,7 +29,7 @@ enum modes
 
 enum modes mode = TILE;
 
-unsigned int pad = 10, hpad = 60;
+unsigned int pad = 10, hpad = 20;
 
 // stack fact
 double sfact = 0.5;
@@ -818,8 +818,6 @@ int main(void)
             ButtonPressMask|ButtonReleaseMask|PointerMotionMask, GrabModeAsync, GrabModeAsync, None, None);
 
     getMonitor(mon, &monLen);
-    scan(clients, &clientLen);
-
     if (monLen == 0) 
     {
         mon[0] = (struct monit)
@@ -829,7 +827,10 @@ int main(void)
                 DisplayHeight(dpy, DefaultScreen(dpy)) 
             };
         monLen = 1;
-    }else if (monLen > 0) 
+    }
+    scan(clients, &clientLen);
+
+    if (monLen > 0) 
     {
         struct client locclient[MAXENTRY];
         unsigned int locclientLen = 0;
