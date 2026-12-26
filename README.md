@@ -6,8 +6,9 @@ A minimal, hackable window manager built in about a week.
 
 - **Layouts:** Supports `tiling` and `monocle` modes
 - **Multi-monitor:** Handled via Xinerama
-- **Workspaces:** Not yet implemented
 
-## Status
+## Not Features
 
-Active development is ongoing—this is just the starting point for now.
+- **Workspaces**
+- **EWMH**
+- **Floating Mode**
