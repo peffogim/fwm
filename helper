@@ -1,2 +1,0 @@
-DISPLAY=:1 ./fwm &
-DISPLAY=:1 xterm &
