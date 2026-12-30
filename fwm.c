@@ -32,7 +32,7 @@ enum modes
 enum modes mode = TILE;
 int actualws = 0;
 
-unsigned int pad = 200, hpad = 180, innerpad = 20;
+unsigned int pad = 10, hpad = 20, innerpad = 20;
 
 // stack fact
 double sfact = 0.5;
