@@ -1,5 +1,7 @@
 # finesse
 
+![preview of finesse window manager](picture/preview.png)
+
 A minimal, hackable window manager built in about a week.
 
 ## Features
