@@ -18,7 +18,8 @@ Atom wmprotocols;
 Atom wmdeletewindow;
 
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
-#define MODMASK Mod1Mask
+// #define MODMASK Mod1Mask
+#define MODMASK Mod4Mask
 #define MAXENTRY 30
 #define MAXWS 9
 
@@ -31,7 +32,7 @@ enum modes
 enum modes mode = TILE;
 int actualws = 0;
 
-unsigned int pad = 10, hpad = 20;
+unsigned int pad = 10, hpad = 20, innerpad = 20;
 
 // stack fact
 double sfact = 0.5;
@@ -312,7 +313,7 @@ static void tileinmon(struct monit *mon)
 
     if(locclientlen == 0 || (((int)w - masterarea) / ((int)locclientlen - 1)) < 1) return;
 
-    int widthclient = ((int)w - masterarea) / ((int)locclientlen - 1) - (int)pad;
+    int widthclient = ((int)w - masterarea) / ((int)locclientlen - 1) - (int)innerpad;
     if (widthclient < 1) widthclient = 1;
 
     for(unsigned int i = 0; i < locclientlen - 1; i++)
@@ -320,7 +321,7 @@ static void tileinmon(struct monit *mon)
         if(locclient[i].win == None) continue;
 
         XMoveResizeWindow(dpy, locclient[i].win,
-                mon->x + pad / 2 + ((widthclient + pad) * i),
+                mon->x + pad / 2 + ((widthclient + innerpad) * i),
                 mon->y + hpad / 2,
                 widthclient,
                 h - hpad
@@ -841,7 +842,7 @@ int main(void)
             { .av = (char *[]){"dmenu_run", NULL} } 
         },
         { XKeysymToKeycode(dpy, XStringToKeysym("Return")), MODMASK, spawn, 
-            { .av = (char *[]){"xterm", NULL} } 
+            { .av = (char *[]){"alacritty", NULL} } 
         },
 
         { XKeysymToKeycode(dpy, XStringToKeysym("e")), MODMASK|ShiftMask, quit, 
