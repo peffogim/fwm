@@ -2,17 +2,15 @@
 
 pkgs.mkShell 
 {
-  nativeBuildInputs = with pkgs; 
+  packages = with pkgs; 
   [
     gcc
     gnumake
     pkg-config
-  ];
 
-  buildInputs = with pkgs; 
-  [
     xorg.libX11
     xorg.libXinerama
     xorg.xorgproto
   ];
+
 }
