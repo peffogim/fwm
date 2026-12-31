@@ -1,6 +1,5 @@
 # finesse
 
-![preview of finesse window manager](picture/preview.png)
 ![preview of finesse window manager](picture/preview2.png)
 
 A minimal, hackable window manager.
