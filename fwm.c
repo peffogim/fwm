@@ -25,8 +25,8 @@ Atom netsupported;
 Window wmcheckwin;
 
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
-#define MODMASK Mod1Mask
-// #define MODMASK Mod4Mask
+// #define MODMASK Mod1Mask
+#define MODMASK Mod4Mask
 #define MAXENTRY 30
 #define MAXWS 9
 
