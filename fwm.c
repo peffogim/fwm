@@ -301,7 +301,6 @@ static bool wininmon(Window win, struct monit mon)
 
 static void updatestruts(void)
 {
-    printf("updatestruts chiamato\n");
     for(unsigned int i = 0; i < monlen; i++) 
     {
         mon[i].left = mon[i].right = mon[i].top = mon[i].bottom = 0;
@@ -325,7 +324,8 @@ static void updatestruts(void)
 
         int res = XGetWindowProperty(dpy, wins[i], strut_partial, 0, 12, False, XA_CARDINAL,
                                      &actual_type, &actual_format, &nitems, &bytes_after, &prop);
-        if(res != Success || !prop || nitems < 4) {
+        if(res != Success || !prop || nitems < 4) 
+        {
             if(prop) { XFree(prop); prop = NULL; }
             res = XGetWindowProperty(dpy, wins[i], strut_legacy, 0, 4, False, XA_CARDINAL,
                                      &actual_type, &actual_format, &nitems, &bytes_after, &prop);
@@ -359,7 +359,7 @@ static void updatestruts(void)
 static void updateselmon(void)
 {
     Window f = getfocusedwindow();
-    for (unsigned int i = 0; i < clientlen; i++)
+    for(unsigned int i = 0; i < clientlen; i++)
     {
         if(clients[i].win == f) 
         { 
@@ -648,9 +648,16 @@ static void scan(struct client cls[MAXENTRY], unsigned int *clslen)
         XWindowAttributes a;
         if(XGetWindowAttributes(dpy, wins[i], &a) &&
                 !a.override_redirect && a.class == InputOutput &&
-                a.map_state == IsViewable && !isdock(wins[i])
+                a.map_state == IsViewable
           )
         {
+            if (isdock(ev.xmap.window))
+            {
+                adddockwin(ev.xmap.window);
+                updatestruts();
+                break;
+            }
+
             // default: se il centro non cade in nessun monitor
             cls[len].actualmon = &mon[0];
             cls[len].ws = actualws;
@@ -874,7 +881,18 @@ static void assignfocus(struct monit *mon)
     if(locclientlen > 0)
     {
         selmon = mon;
-        focus(locclient[0].win);
+        Window w = locclient[0].win;
+
+        for(unsigned int i = 0; i < locclientlen; i++)
+        {
+            if(locclient[i].isfullscreen)
+            {
+                w = locclient[i].win;
+                break;
+            }
+        }
+
+        focus(w);
         return;
     }
 
@@ -913,6 +931,8 @@ void changews(struct args *arg)
     actualws = arg->step;
 
     updatecurrws();
+
+    setborder(selwin, 0);
 
     hidews();
     reassignfocus(selmon);
@@ -1162,7 +1182,6 @@ void manage(XEvent ev)
         case UnmapNotify:
         case DestroyNotify:
             {
-                printf("qualcosa distrutto\n");
                 Window w = (ev.type == UnmapNotify) ? ev.xunmap.window : ev.xdestroywindow.window;
 
                 if(isdockwin(w))
