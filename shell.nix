@@ -8,9 +8,9 @@ pkgs.mkShell
     gnumake
     pkg-config
 
-    xorg.libX11
-    xorg.libXinerama
-    xorg.xorgproto
+    libX11
+    libXinerama
+    proto
   ];
 
 }

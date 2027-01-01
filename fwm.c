@@ -305,6 +305,7 @@ static void monocleinmon(struct monit *mon)
 
 void monocle(struct args *arg)
 {
+    (void)arg;
     updateselmon();
     mode = MONOCLE;
     monocleinmon(selmon);
@@ -391,6 +392,7 @@ static void tileinmon(struct monit *mon)
 
 void tile(struct args *arg) 
 {
+    (void)arg;
     updateselmon();
     mode = TILE;
     tileinmon(selmon);
@@ -547,6 +549,7 @@ void moveclient(struct args *arg)
 
 void closewin(struct args *arg)
 {
+    (void)arg;
     updateselmon();
 
     Window subwin = getfocusedwindow();
@@ -638,22 +641,18 @@ static void hidews(void)
     }
 }
 
-static void reassignfocus(struct monit *closedmon)
+static void assignfocus(struct monit *mon)
 {
-    if(isvisible(getfocusedwindow())) return;
-
     struct client locclient[MAXENTRY];
     unsigned int locclientlen = 0;
-    clientinmon(locclient, &locclientlen, closedmon);
+    clientinmon(locclient, &locclientlen, mon);
 
     Window focuswin = getfocusedwindow();
     setborder(focuswin, 0);
 
-    setborder(focuswin, 0);
-
     if(locclientlen > 0)
     {
-        selmon = closedmon;
+        selmon = mon;
         XSetInputFocus(dpy, locclient[0].win, RevertToPointerRoot, CurrentTime);
         setborder(locclient[0].win, BRDPIX);
         return;
@@ -665,14 +664,25 @@ static void reassignfocus(struct monit *closedmon)
         {
             selmon = clients[i].actualmon;
             XSetInputFocus(dpy, clients[i].win, RevertToPointerRoot, CurrentTime);
-            setborder(locclient[i].win, BRDPIX);
+            setborder(clients[i].win, BRDPIX);
             return;
         }
     }
 
-    // ws vuoto: il focus non deve restare su una finestra nascosta
+    // empty workspace
     XSetInputFocus(dpy, DefaultRootWindow(dpy), RevertToPointerRoot, CurrentTime);
+}
 
+static void reassignfocus(struct monit *closedmon)
+{
+    if(isvisible(getfocusedwindow())) return;
+    assignfocus(closedmon);
+}
+
+void movefocusinmon(struct args *arg)
+{
+    if(arg->step < 0 || arg->step > (int)monlen) return;
+    assignfocus(&mon[arg->step]);
 }
 
 void changews(struct args *arg)
@@ -719,6 +729,8 @@ static void unmanageclients()
 
 void quit(struct args *arg)
 {
+    (void)arg;
+
     if(!dpy) return;
 
     Window root = DefaultRootWindow(dpy);
@@ -739,11 +751,11 @@ void quit(struct args *arg)
 
     unmanageclients();
 
-    XSync(dpy, False);
-    XCloseDisplay(dpy);
-
     XDeleteProperty(dpy, DefaultRootWindow(dpy), netwmcheck);
     XDestroyWindow(dpy, wmcheckwin);
+
+    XSync(dpy, False);
+    XCloseDisplay(dpy);
 
     exit(0);
 }
@@ -1044,6 +1056,8 @@ int main(void)
             { .av = NULL, .step = +1 } 
         },
 
+        // monitor keybs 
+        // if you have more than 2 monitor you should set those up
         { XKeysymToKeycode(dpy, XStringToKeysym("1")), MODMASK|ShiftMask|ControlMask, moveclientinmon, 
             { .av = NULL, .step = 0 } 
         },
@@ -1051,7 +1065,14 @@ int main(void)
             { .av = NULL, .step = 1 } 
         },
 
-        // cambia ws
+        { XKeysymToKeycode(dpy, XStringToKeysym("1")), MODMASK|ControlMask, movefocusinmon, 
+            { .av = NULL, .step = 0 } 
+        },
+        { XKeysymToKeycode(dpy, XStringToKeysym("2")), MODMASK|ControlMask, movefocusinmon, 
+            { .av = NULL, .step = 1 } 
+        },
+
+        // switch workspace
         { XKeysymToKeycode(dpy, XStringToKeysym("1")), MODMASK, changews,
             { .av = NULL, .step = 0 } 
         },
