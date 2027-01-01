@@ -25,8 +25,8 @@ Atom netsupported;
 Window wmcheckwin;
 
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
-#define MODMASK Mod1Mask
-// #define MODMASK Mod4Mask
+// #define MODMASK Mod1Mask
+#define MODMASK Mod4Mask
 #define MAXENTRY 30
 #define MAXWS 9
 
@@ -231,19 +231,17 @@ static void defrag(struct client cls[MAXENTRY], unsigned int *clslen)
     *clslen = writeidx;
 }
 
-static void clientinmon(struct client locclient[MAXENTRY], unsigned int *locclientlen, struct monit *mon)
+static void clientinmon(struct client *locclient[MAXENTRY], unsigned int *locclientlen, struct monit *m)
 {
     *locclientlen = 0;
 
-    for(unsigned int i = 0; i < clientlen; i++)
+    for(unsigned int i = 0; i < clientlen && *locclientlen < MAXENTRY; i++)
     {
-        if(clients[i].actualmon == mon && clients[i].ws == actualws)
+        if(clients[i].win != None && clients[i].actualmon == m && clients[i].ws == actualws)
         {
-            locclient[(*locclientlen)++] = clients[i];
+            locclient[(*locclientlen)++] = &clients[i];
         }
     }
-
-    defrag(locclient, locclientlen);
 }
 
 static void insertclient(struct client locclient[MAXENTRY], unsigned int *locclientlen, Window win)
@@ -295,28 +293,28 @@ static void monocleinmon(struct monit *mon)
 {
     if(monlen == 0) return;
 
-    struct client locclient[MAXENTRY];
+    struct client *locclient[MAXENTRY];
     unsigned int locclientlen = 0;
 
     clientinmon(locclient, &locclientlen, mon);
     if(locclientlen == 0) return;
 
     Window focus = getfocusedwindow();
-    Window subwin = locclient[0].win;
+    Window subwin = locclient[0]->win;
 
     // tutte le finestre prendono la stessa area, cosi' nessuna
     // resta fuori schermo dopo un cambio di ws
     for(unsigned int i = 0; i < locclientlen; i++)
     {
-        if(locclient[i].isfullscreen == 1)
+        if(locclient[i]->isfullscreen == 1)
         {
-            setfullscreen(&locclient[i], 1);
-            subwin = locclient[i].win;
+            setfullscreen(locclient[i], 1);
+            subwin = locclient[i]->win;
             break;
         }
 
-        if(locclient[i].win == focus) subwin = focus;
-        XMoveResizeWindow(dpy, locclient[i].win, mon->x + pad / 2, mon->y + hpad / 2, mon->w - pad, mon->h - hpad);
+        if(locclient[i]->win == focus) subwin = focus;
+        XMoveResizeWindow(dpy, locclient[i]->win, mon->x + pad / 2, mon->y + hpad / 2, mon->w - pad, mon->h - hpad);
     }
 
     XRaiseWindow(dpy, subwin);
@@ -336,7 +334,7 @@ static void tileinmon(struct monit *mon)
 
     unsigned int w, h;
 
-    struct client locclient[MAXENTRY];
+    struct client *locclient[MAXENTRY];
     unsigned int locclientlen = 0;
 
     clientinmon(locclient, &locclientlen, mon);
@@ -370,23 +368,23 @@ static void tileinmon(struct monit *mon)
 
     for(unsigned int i = 0; i < locclientlen - 1; i++)
     {
-        if(locclient[i].win == None) continue;
-        if(locclient[i].isfullscreen == 1)
+        if(locclient[i]->win == None) continue;
+        if(locclient[i]->isfullscreen == 1)
         {
-            setfullscreen(&locclient[i], 1);
+            setfullscreen(locclient[i], 1);
             break;
         }
 
-        int tempw = (int)widthclient - (int)((locclient[i].win == focuswin) ? 
+        int tempw = (int)widthclient - (int)((locclient[i]->win == focuswin) ? 
                 (2 * BRDPIX) : (0));
 
-        int temph = (int)(h - hpad) - (int)((locclient[i].win == focuswin) ? 
+        int temph = (int)(h - hpad) - (int)((locclient[i]->win == focuswin) ? 
                 (2 * BRDPIX) : (0));
 
         int tempx = mon->x + pad / 2 + ((widthclient + innerpad) * i);
         int tempy = mon->y + hpad / 2;
 
-        XMoveResizeWindow(dpy, locclient[i].win,
+        XMoveResizeWindow(dpy, locclient[i]->win,
                 tempx,
                 tempy,
                 tempw,
@@ -395,20 +393,20 @@ static void tileinmon(struct monit *mon)
 
     }
 
-    if(locclient[locclientlen - 1].win == None) return;
-    if(locclient[locclientlen - 1].isfullscreen == 1)
+    if(locclient[locclientlen - 1]->win == None) return;
+    if(locclient[locclientlen - 1]->isfullscreen == 1)
     {
-        setfullscreen(&locclient[locclientlen - 1], 1);
+        setfullscreen(locclient[locclientlen - 1], 1);
         return;
     }
 
-    int tempw = (int)(((int)w - ((int)w - masterarea)) - (int)pad) - (int)((locclient[locclientlen - 1].win == focuswin) ? 
+    int tempw = (int)(((int)w - ((int)w - masterarea)) - (int)pad) - (int)((locclient[locclientlen - 1]->win == focuswin) ? 
             (2 * BRDPIX) : (0));
 
-    int temph = (int)(h - hpad) - (int)((locclient[locclientlen - 1].win == focuswin) ? 
+    int temph = (int)(h - hpad) - (int)((locclient[locclientlen - 1]->win == focuswin) ? 
             (2 * BRDPIX) : (0));
 
-    XMoveResizeWindow(dpy, locclient[locclientlen - 1].win,
+    XMoveResizeWindow(dpy, locclient[locclientlen - 1]->win,
             mon->x + pad / 2 + ((int)w - (int)masterarea),
             mon->y + hpad / 2,
             tempw,
@@ -501,7 +499,7 @@ void movefocus(struct args *arg)
 {
     updateselmon();
 
-    struct client locclient[MAXENTRY];
+    struct client *locclient[MAXENTRY];
     unsigned int locclientlen;
     clientinmon(locclient, &locclientlen, selmon);
 
@@ -512,7 +510,7 @@ void movefocus(struct args *arg)
 
     for(unsigned int i = 0; i < locclientlen; i++)
     {
-        if(locclient[i].win == focuswin) 
+        if(locclient[i]->win == focuswin) 
         {
             idxcurrclient = i;
             break;
@@ -522,7 +520,7 @@ void movefocus(struct args *arg)
     int n = (int)locclientlen;
     int idxnewclient = (idxcurrclient + arg->step + n) % n;
 
-    focus(locclient[idxnewclient].win);
+    focus(locclient[idxnewclient]->win);
 
     if(mode == MONOCLE) monocle(NULL);
     if(mode == TILE) tile(NULL);
@@ -533,7 +531,7 @@ void moveclient(struct args *arg)
 {
     updateselmon();
 
-    struct client locclient[MAXENTRY];
+    struct client *locclient[MAXENTRY];
     unsigned int locclientlen;
     clientinmon(locclient, &locclientlen, selmon);
 
@@ -544,7 +542,7 @@ void moveclient(struct args *arg)
 
     for(unsigned int i = 0; i < locclientlen; i++)
     {
-        if(locclient[i].win == focuswin) 
+        if(locclient[i]->win == focuswin) 
         {
             idxcurrclient = i;
             break;
@@ -556,18 +554,17 @@ void moveclient(struct args *arg)
     int n = (int)locclientlen;
     int newidx = (idxcurrclient + arg->step + n) % n;
 
-    for(unsigned int i = 0; i < clientlen; i++)
-    {
-        if(clients[i].win == locclient[newidx].win)
-        {
-            clients[i].win = locclient[oldidx].win;
-            clients[i].isfullscreen = locclient[oldidx].isfullscreen;
+    /* locclient[] contiene puntatori diretti agli elementi di clients[]:
+       scambia l'intero record (win, ws, actualmon, isfullscreen) in modo
+       che ogni finestra conservi i propri metadati e selwin resti valido. */
+    struct client *a = locclient[oldidx];
+    struct client *b = locclient[newidx];
 
-        }else if(clients[i].win == locclient[oldidx].win)
-        {
-            clients[i].win = locclient[newidx].win;
-            clients[i].isfullscreen = locclient[newidx].isfullscreen;
-        }
+    if(a != b)
+    {
+        struct client tmp = *a;
+        *a = *b;
+        *b = tmp;
     }
 
     if(mode == TILE) tile(NULL);
@@ -668,14 +665,14 @@ static void hidews(void)
 
 static void assignfocus(struct monit *mon)
 {
-    struct client locclient[MAXENTRY];
+    struct client *locclient[MAXENTRY];
     unsigned int locclientlen = 0;
     clientinmon(locclient, &locclientlen, mon);
 
     if(locclientlen > 0)
     {
         selmon = mon;
-        focus(locclient[0].win);
+        focus(locclient[0]->win);
         return;
     }
 
@@ -863,7 +860,8 @@ void manage(XEvent ev)
                     long action = cm->data.l[0]; /* 0=remove, 1=add, 2=toggle */
 
                     struct client *c = wintoclient(cm->window);
-                    if(!c) {
+                    if(!c) 
+                    {
                         Window top = toplevelof(cm->window);
                         if(top != None) c = wintoclient(top);
                     }
@@ -925,13 +923,13 @@ void manage(XEvent ev)
                     insertclient(clients, &clientlen, ev.xmap.window);
 
                     bool found = false;
-                    struct client locclient[MAXENTRY];
+                    struct client *locclient[MAXENTRY];
                     unsigned int locclientlen = 0;
                     clientinmon(locclient, &locclientlen, selmon);
 
                     for(unsigned int i = 0; i < locclientlen; i++)
                     {
-                        if(locclient[i].isfullscreen)
+                        if(locclient[i]->isfullscreen)
                         {
                             found = true;
                             break;
@@ -1187,12 +1185,12 @@ int main(void)
 
           if(monlen > 0) 
     {
-        struct client locclient[MAXENTRY];
+        struct client *locclient[MAXENTRY];
         unsigned int locclientlen = 0;
         clientinmon(locclient, &locclientlen, &mon[0]);
         if(locclientlen > 0)
         {
-            focus(locclient[0].win);
+            focus(locclient[0]->win);
         }
     }
 
