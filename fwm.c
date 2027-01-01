@@ -32,8 +32,8 @@ Window wmcheckwin;
 #define CLEANMASK(mask) ((mask) & ~(numlockmask | LockMask))
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 
-#define MODMASK Mod1Mask
-// #define MODMASK Mod4Mask
+// #define MODMASK Mod1Mask
+#define MODMASK Mod4Mask
 #define MAXENTRY 30
 #define MAXWS 9
 #define BRDPIX 2
@@ -52,7 +52,7 @@ static Window dockwins[MAXDOCK];
 static unsigned int docklen = 0;
 
 unsigned int pad = 80, hpad = 80, innerpad = 20;
-const char *names = "1\0" "2\0" "3\0" "4\0" "5\0" "6\0" "7\0" "8\0" "9\0";
+const char *names = "!\0" "@\0" "#\0" "$\0" "%\0" "^\0" "&\0" "*\0" "(\0";
 
 static unsigned int numlockmask = 0;
 
