@@ -25,8 +25,8 @@ Atom netsupported;
 Window wmcheckwin;
 
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
-// #define MODMASK Mod1Mask
-#define MODMASK Mod4Mask
+#define MODMASK Mod1Mask
+// #define MODMASK Mod4Mask
 #define MAXENTRY 30
 #define MAXWS 9
 
@@ -57,6 +57,7 @@ struct client
 };
 
 struct client clients[MAXENTRY];
+Window selwin;
 unsigned int clientlen;
 
 struct monit
@@ -93,7 +94,7 @@ static unsigned long defaultbordercolor(void)
 
 static void setborder(Window win, unsigned int width)
 {
-    if (win == None || win == DefaultRootWindow(dpy)) return;
+    if(win == None || win == DefaultRootWindow(dpy)) return;
 
     XWindowChanges wc = { .border_width = (int)width };
     XConfigureWindow(dpy, win, CWBorderWidth, &wc);
@@ -103,12 +104,30 @@ static void setborder(Window win, unsigned int width)
     XChangeWindowAttributes(dpy, win, CWBorderPixel, &attr);
 }
 
+static void focus(Window w)
+{
+    if(selwin != None && selwin != w) 
+    {
+        setborder(selwin, 0);
+    }
+    selwin = w;
+
+    if(selwin == None) 
+    {
+        XSetInputFocus(dpy, DefaultRootWindow(dpy), RevertToPointerRoot, CurrentTime);
+        return;
+    }
+
+    XSetInputFocus(dpy, selwin, RevertToPointerRoot, CurrentTime);
+    setborder(selwin, BRDPIX);
+}
+
 static Window toplevelof(Window w) 
 {
     Window root = DefaultRootWindow(dpy);
     Window rootr = None;
 
-    if (w == None || w == PointerRoot || w == root) return None;
+    if(w == None || w == PointerRoot || w == root) return None;
 
     Window parent = None;
     Window *children = NULL;
@@ -116,12 +135,12 @@ static Window toplevelof(Window w)
 
     while (w != root && XQueryTree(dpy, w, &rootr, &parent, &children, &nchildren) != 0) 
     {
-        if (children) 
+        if(children) 
         {
             XFree(children);
             children = NULL;
         }
-        if (parent == root || parent == None) return w;
+        if(parent == root || parent == None) return w;
         w = parent;
     }
 
@@ -130,28 +149,19 @@ static Window toplevelof(Window w)
 
 Window getfocusedwindow() 
 {
-    Window focuswin = None;
-    int revert_to = 0;
-    XGetInputFocus(dpy, &focuswin, &revert_to);
-
-    Window root = DefaultRootWindow(dpy);
-
-    if (focuswin == None || focuswin == PointerRoot) return None;
-    if (focuswin == root) return root;
-
-    return toplevelof(focuswin);
+    return selwin;
 }
 
 static bool wininmon(Window win, struct monit mon)
 {
     Window root; 
 
-    if (win == None || win == PointerRoot) return false;
+    if(win == None || win == PointerRoot) return false;
 
     int x, y;
     unsigned int w, h, border_width = 0, depth = 0;
     
-    if (!XGetGeometry(dpy, win, &root, &x, &y, &w, &h, &border_width, &depth)) return false;
+    if(!XGetGeometry(dpy, win, &root, &x, &y, &w, &h, &border_width, &depth)) return false;
 
     int tempx = x + (int)(w / 2);
     int tempy = y + (int)(h / 2);
@@ -164,7 +174,7 @@ static void updateselmon(void)
     Window f = getfocusedwindow();
     for (unsigned int i = 0; i < clientlen; i++)
     {
-        if (clients[i].win == f) 
+        if(clients[i].win == f) 
         { 
             selmon = clients[i].actualmon; 
             return; 
@@ -196,7 +206,7 @@ static void getmonitor(struct monit list[], unsigned int *listlen)
 }
 
 static int handlexerror(Display *d, XErrorEvent *e) {
-    if (e->error_code == BadWindow) return 0;
+    if(e->error_code == BadWindow) return 0;
     char buf[128];
     XGetErrorText(d, e->error_code, buf, sizeof(buf));
     fprintf(stderr, "X error: %s (req %d, res 0x%lx)\n",
@@ -206,14 +216,14 @@ static int handlexerror(Display *d, XErrorEvent *e) {
 
 static void defrag(struct client cls[MAXENTRY], unsigned int *clslen)
 {
-    if (clslen == NULL) return;
+    if(clslen == NULL) return;
 
     unsigned int limit = (*clslen < MAXENTRY) ? *clslen : MAXENTRY;
     unsigned int writeidx = 0;
 
     for (unsigned int i = 0; i < limit; i++) 
     {
-        if (cls[i].win != None) cls[writeidx++] = cls[i];
+        if(cls[i].win != None) cls[writeidx++] = cls[i];
     }
 
     for (unsigned int i = writeidx; i < MAXENTRY; i++) cls[i].win = None;
@@ -238,18 +248,18 @@ static void clientinmon(struct client locclient[MAXENTRY], unsigned int *locclie
 
 static void insertclient(struct client locclient[MAXENTRY], unsigned int *locclientlen, Window win)
 {
-    if (!locclient || !locclientlen) return;
-    if (*locclientlen >= MAXENTRY) return;
-    if (win == None || win == DefaultRootWindow(dpy)) return;
+    if(!locclient || !locclientlen) return;
+    if(*locclientlen >= MAXENTRY) return;
+    if(win == None || win == DefaultRootWindow(dpy)) return;
 
     XWindowAttributes wa;
-    if (!XGetWindowAttributes(dpy, win, &wa)) return;
+    if(!XGetWindowAttributes(dpy, win, &wa)) return;
 
     if(wa.override_redirect || wa.class != InputOutput || wa.map_state != IsViewable) return;
 
     for(unsigned int i = 0; i < *locclientlen; i++)
     {
-        if (locclient[i].win == win) return;
+        if(locclient[i].win == win) return;
     }
 
     for(unsigned int i = *locclientlen; i > 0; i--)
@@ -322,7 +332,7 @@ void monocle(struct args *arg)
 
 static void tileinmon(struct monit *mon)
 {
-    if (monlen == 0) return;
+    if(monlen == 0) return;
 
     unsigned int w, h;
 
@@ -354,7 +364,7 @@ static void tileinmon(struct monit *mon)
     if(locclientlen == 0 || (((int)w - masterarea) / ((int)locclientlen - 1)) < 1) return;
 
     int widthclient = ((int)w - masterarea) / ((int)locclientlen - 1) - (int)innerpad;
-    if (widthclient < 1) widthclient = 1;
+    if(widthclient < 1) widthclient = 1;
 
     Window focuswin = getfocusedwindow();
 
@@ -461,7 +471,7 @@ static void scan(struct client cls[MAXENTRY], unsigned int *clslen)
     }
 
     *clslen = len;
-    if (wins) XFree(wins);
+    if(wins) XFree(wins);
 }
 
 
@@ -495,12 +505,10 @@ void movefocus(struct args *arg)
     unsigned int locclientlen;
     clientinmon(locclient, &locclientlen, selmon);
 
-    if (locclientlen == 0) return;
+    if(locclientlen == 0) return;
 
     Window focuswin = getfocusedwindow();
     int idxcurrclient = 0;
-
-    setborder(focuswin, 0);
 
     for(unsigned int i = 0; i < locclientlen; i++)
     {
@@ -512,10 +520,9 @@ void movefocus(struct args *arg)
     }
 
     int n = (int)locclientlen;
-    idxcurrclient = (idxcurrclient + arg->step + n) % n;
+    int idxnewclient = (idxcurrclient + arg->step + n) % n;
 
-    XSetInputFocus(dpy, locclient[idxcurrclient].win, RevertToPointerRoot, CurrentTime);
-    setborder(locclient[idxcurrclient].win, BRDPIX);
+    focus(locclient[idxnewclient].win);
 
     if(mode == MONOCLE) monocle(NULL);
     if(mode == TILE) tile(NULL);
@@ -530,7 +537,7 @@ void moveclient(struct args *arg)
     unsigned int locclientlen;
     clientinmon(locclient, &locclientlen, selmon);
 
-    if (locclientlen == 0) return;
+    if(locclientlen == 0) return;
 
     Window focuswin = getfocusedwindow();
     int idxcurrclient = 0;
@@ -572,9 +579,9 @@ void closewin(struct args *arg)
     updateselmon();
 
     Window subwin = getfocusedwindow();
-    if (subwin == None || subwin == DefaultRootWindow(dpy)) return;
+    if(subwin == None || subwin == DefaultRootWindow(dpy)) return;
 
-    if (supportdelete(dpy, subwin, wmdeletewindow))
+    if(supportdelete(dpy, subwin, wmdeletewindow))
     {
         XEvent msg = {0};
         msg.xclient.type = ClientMessage;
@@ -596,24 +603,23 @@ void closewin(struct args *arg)
 
 void spawn(struct args *arg)
 {
-    if (!arg || !arg->av || !arg->av[0])
+    if(!arg || !arg->av || !arg->av[0])
         return;
 
     pid_t pid = fork();
-    if (pid < 0) 
+    if(pid < 0) 
     {
         perror("fork");
         return;
     }
 
-    if (pid == 0) 
+    if(pid == 0) 
     {
         // restore the correct signal for the
         // executed app
         
         signal(SIGCHLD, SIG_DFL);
-        if (dpy)
-            close(ConnectionNumber(dpy));
+        if(dpy) close(ConnectionNumber(dpy));
         setsid();
         execvp(arg->av[0], arg->av);
         perror("execvp");
@@ -625,7 +631,7 @@ static bool isclient(Window w)
 {
     for (unsigned int i = 0; i < clientlen; i++)
     {
-        if (clients[i].win == w) return true;
+        if(clients[i].win == w) return true;
     }
     return false;
 }
@@ -643,7 +649,7 @@ static bool isvisible(Window w)
 {
     for (unsigned int i = 0; i < clientlen; i++)
     {
-        if (clients[i].win == w) return clients[i].ws == actualws;
+        if(clients[i].win == w) return clients[i].ws == actualws;
     }
     return false;
 }
@@ -666,14 +672,10 @@ static void assignfocus(struct monit *mon)
     unsigned int locclientlen = 0;
     clientinmon(locclient, &locclientlen, mon);
 
-    Window focuswin = getfocusedwindow();
-    setborder(focuswin, 0);
-
     if(locclientlen > 0)
     {
         selmon = mon;
-        XSetInputFocus(dpy, locclient[0].win, RevertToPointerRoot, CurrentTime);
-        setborder(locclient[0].win, BRDPIX);
+        focus(locclient[0].win);
         return;
     }
 
@@ -682,13 +684,13 @@ static void assignfocus(struct monit *mon)
         if(clients[i].ws == actualws)
         {
             selmon = clients[i].actualmon;
-            XSetInputFocus(dpy, clients[i].win, RevertToPointerRoot, CurrentTime);
-            setborder(clients[i].win, BRDPIX);
+            focus(clients[i].win);
             return;
         }
     }
 
     // empty workspace
+    selwin = None;
     XSetInputFocus(dpy, DefaultRootWindow(dpy), RevertToPointerRoot, CurrentTime);
 }
 
@@ -781,7 +783,7 @@ void quit(struct args *arg)
 
 void setfullscreen(struct client *c, int fullscreen)
 {
-    if (!c) return;
+    if(!c) return;
     struct monit *m = c->actualmon ? c->actualmon : selmon;
 
     if(fullscreen && !c->isfullscreen)
@@ -847,25 +849,25 @@ void manage(XEvent ev)
             char *a1name = (cm->data.l[1]) ? XGetAtomName(dpy, (Atom)cm->data.l[1]) : NULL;
             char *a2name = (cm->data.l[2]) ? XGetAtomName(dpy, (Atom)cm->data.l[2]) : NULL;
 
-            if (mname) XFree(mname);
-            if (a1name) XFree(a1name);
-            if (a2name) XFree(a2name);
+            if(mname) XFree(mname);
+            if(a1name) XFree(a1name);
+            if(a2name) XFree(a2name);
 
             if(cm->message_type == wmstate)
             {
                 Atom a1 = (Atom)cm->data.l[1];
                 Atom a2 = (Atom)cm->data.l[2];
 
-                if (a1 == wmfullscreen || a2 == wmfullscreen)
+                if(a1 == wmfullscreen || a2 == wmfullscreen)
                 {
                     long action = cm->data.l[0]; /* 0=remove, 1=add, 2=toggle */
 
                     struct client *c = wintoclient(cm->window);
-                    if (!c) {
+                    if(!c) {
                         Window top = toplevelof(cm->window);
-                        if (top != None) c = wintoclient(top);
+                        if(top != None) c = wintoclient(top);
                     }
-                    if (!c) break;
+                    if(!c) break;
 
                     if      (action == 0) setfullscreen(c, 0);
                     else if (action == 1) setfullscreen(c, 1);
@@ -875,7 +877,7 @@ void manage(XEvent ev)
             break;
         case MapRequest:
             // Filtra override_redirect (menu/tooltip non vanno gestiti come client)
-            if (!XGetWindowAttributes(dpy, ev.xmaprequest.window, &wa) || wa.override_redirect) break;
+            if(!XGetWindowAttributes(dpy, ev.xmaprequest.window, &wa) || wa.override_redirect) break;
             XMapWindow(dpy, ev.xmaprequest.window);
             break;
         case ConfigureRequest:
@@ -885,7 +887,7 @@ void manage(XEvent ev)
                 if(isclient(cr->window))
                 {
                     XWindowAttributes a;
-                    if (XGetWindowAttributes(dpy, cr->window, &a))
+                    if(XGetWindowAttributes(dpy, cr->window, &a))
                     {
                         XConfigureEvent ce = 
                         {
@@ -914,7 +916,7 @@ void manage(XEvent ev)
             }
         case MapNotify:
             {
-                if (XGetWindowAttributes(dpy, ev.xmap.window, &wa) &&
+                if(XGetWindowAttributes(dpy, ev.xmap.window, &wa) &&
                         !wa.override_redirect &&
                         wa.class == InputOutput &&
                         wa.map_state == IsViewable)
@@ -922,8 +924,6 @@ void manage(XEvent ev)
                     updateselmon();
                     insertclient(clients, &clientlen, ev.xmap.window);
 
-                    Window focuswin = getfocusedwindow();
-                    
                     bool found = false;
                     struct client locclient[MAXENTRY];
                     unsigned int locclientlen = 0;
@@ -940,13 +940,12 @@ void manage(XEvent ev)
 
                     if(!found)
                     {
-                        setborder(focuswin, 0);
-                        XSetInputFocus(dpy, ev.xmap.window, RevertToPointerRoot, CurrentTime);
-                        setborder(ev.xmap.window, BRDPIX);
+
+                        focus(ev.xmap.window);
                     }
 
-                    if (mode == TILE ) tileinmon(selmon);
-                    else if (mode == MONOCLE) monocleinmon(selmon);
+                    if(mode == TILE ) tileinmon(selmon);
+                    else if(mode == MONOCLE) monocleinmon(selmon);
                 }
             }
             break;
@@ -988,14 +987,13 @@ void moveclientinmon(struct args *arg)
                 clients[i].actualmon = &mon[arg->step];
             }
         }
-        //XSetInputFocus(dpy, focuswin, RevertToPointerRoot, CurrentTime);
 
-        if (mode == TILE)
+        if(mode == TILE)
         {
             tileinmon(selmon);
             tileinmon(&mon[arg->step]);
         }
-        else if (mode == MONOCLE)
+        else if(mode == MONOCLE)
         {
             monocleinmon(selmon);
             monocleinmon(&mon[arg->step]);
@@ -1038,6 +1036,8 @@ int main(void)
     XSync(dpy, False);
 
     signal(SIGCHLD, SIG_IGN);
+
+    selwin = None;
 
     struct keyb keybs[] = 
     {
@@ -1173,7 +1173,7 @@ int main(void)
             ButtonPressMask|ButtonReleaseMask|PointerMotionMask, GrabModeAsync, GrabModeAsync, None, None);
 
     getmonitor(mon, &monlen);
-    if (monlen == 0) 
+    if(monlen == 0) 
     {
         mon[0] = (struct monit)
             { 
@@ -1185,15 +1185,14 @@ int main(void)
     }
     scan(clients, &clientlen);
 
-    if (monlen > 0) 
+          if(monlen > 0) 
     {
         struct client locclient[MAXENTRY];
         unsigned int locclientlen = 0;
         clientinmon(locclient, &locclientlen, &mon[0]);
         if(locclientlen > 0)
         {
-            XSetInputFocus(dpy, locclient[0].win, RevertToPointerRoot, CurrentTime);
-            setborder(locclient[0].win, BRDPIX);
+            focus(locclient[0].win);
         }
     }
 
@@ -1216,30 +1215,23 @@ int main(void)
                 }
             }
         }
-        else if(ev.type == ButtonPress)
+        else if(ev.xbutton.subwindow != None && wintoclient(ev.xbutton.subwindow) != NULL)
         {
-            if(ev.xbutton.subwindow != None)
-            {
-                Window focuswin = getfocusedwindow();
-                setborder(focuswin, 0);
+            focus(ev.xbutton.subwindow);
 
-                XSetInputFocus(dpy, ev.xbutton.subwindow, RevertToPointerRoot, CurrentTime);
-                setborder(ev.xbutton.subwindow, BRDPIX);
-                
-                if(mode == MONOCLE) monocle(NULL);
-                if(mode == TILE) tile(NULL);
-            }
+            if(mode == MONOCLE) monocle(NULL);
+            if(mode == TILE) tile(NULL);
         }
 
-        //printf("\n\nclients\n");
-        //for(unsigned int i = 0; i < clientlen; i++)
-        //{
-        //    printf("%p\n", clients[i].actualmon);
-        //    printf("%d\n", clients[i].win);
-        //    printf("\n");
-        //}
-        //printf("%d\n", clientlen);
-        //
+        // printf("\n\nclients\n");
+        // for(unsigned int i = 0; i < clientlen; i++)
+        // {
+        //     // printf("%p\n", clients[i].actualmon);
+        //     printf("%d\n", clients[i].win);
+        //     printf("\n");
+        // }
+        // printf("%d\n", clientlen);
+
         //printf("\n\nmonitor\n");
         //for(unsigned int i = 0; i < monlen; i++)
         //{
@@ -1249,4 +1241,4 @@ int main(void)
         //printf("%d\n", monlen);
         //printf("puntatore monitor attivo(%p)\n\n", selmon);
     }
-}
+} 
