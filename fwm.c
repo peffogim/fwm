@@ -259,6 +259,7 @@ static void insertclient(struct client locclient[MAXENTRY], unsigned int *loccli
 
     locclient[0].win = win;
     locclient[0].ws = actualws;
+    locclient[0].actualmon = selmon;
     locclient[0].isfullscreen = 0;
     (*locclientlen)++;
 }
@@ -278,6 +279,8 @@ static void removeclient(struct client locclient[MAXENTRY], unsigned int *loccli
     if(removed) defrag(locclient, locclientlen);
 }
 
+void setfullscreen(struct client *c, int fullscreen);
+
 static void monocleinmon(struct monit *mon)
 {
     if(monlen == 0) return;
@@ -295,7 +298,13 @@ static void monocleinmon(struct monit *mon)
     // resta fuori schermo dopo un cambio di ws
     for(unsigned int i = 0; i < locclientlen; i++)
     {
-        if(locclient[i].isfullscreen == 1) continue;
+        if(locclient[i].isfullscreen == 1)
+        {
+            setfullscreen(&locclient[i], 1);
+            subwin = locclient[i].win;
+            break;
+        }
+
         if(locclient[i].win == focus) subwin = focus;
         XMoveResizeWindow(dpy, locclient[i].win, mon->x + pad / 2, mon->y + hpad / 2, mon->w - pad, mon->h - hpad);
     }
@@ -352,7 +361,11 @@ static void tileinmon(struct monit *mon)
     for(unsigned int i = 0; i < locclientlen - 1; i++)
     {
         if(locclient[i].win == None) continue;
-        if(locclient[i].isfullscreen == 1) continue;
+        if(locclient[i].isfullscreen == 1)
+        {
+            setfullscreen(&locclient[i], 1);
+            break;
+        }
 
         int tempw = (int)widthclient - (int)((locclient[i].win == focuswin) ? 
                 (2 * BRDPIX) : (0));
@@ -373,7 +386,11 @@ static void tileinmon(struct monit *mon)
     }
 
     if(locclient[locclientlen - 1].win == None) return;
-    if(locclient[locclientlen - 1].isfullscreen == 1) return;
+    if(locclient[locclientlen - 1].isfullscreen == 1)
+    {
+        setfullscreen(&locclient[locclientlen - 1], 1);
+        return;
+    }
 
     int tempw = (int)(((int)w - ((int)w - masterarea)) - (int)pad) - (int)((locclient[locclientlen - 1].win == focuswin) ? 
             (2 * BRDPIX) : (0));
@@ -537,10 +554,12 @@ void moveclient(struct args *arg)
         if(clients[i].win == locclient[newidx].win)
         {
             clients[i].win = locclient[oldidx].win;
+            clients[i].isfullscreen = locclient[oldidx].isfullscreen;
 
         }else if(clients[i].win == locclient[oldidx].win)
         {
             clients[i].win = locclient[newidx].win;
+            clients[i].isfullscreen = locclient[newidx].isfullscreen;
         }
     }
 
@@ -681,7 +700,7 @@ static void reassignfocus(struct monit *closedmon)
 
 void movefocusinmon(struct args *arg)
 {
-    if(arg->step < 0 || arg->step > (int)monlen) return;
+    if(arg->step < 0 || arg->step >= (int)monlen) return;
     assignfocus(&mon[arg->step]);
 }
 
@@ -771,21 +790,33 @@ void setfullscreen(struct client *c, int fullscreen)
                         PropModeReplace, (unsigned char*)&wmfullscreen, 1);
         c->isfullscreen = 1;
 
-        setborder(c->win, 0);
-        XMoveResizeWindow(dpy, c->win, m->x, m->y, m->w, m->h);
-        XRaiseWindow(dpy, c->win);
-        XFlush(dpy);
+        if(c->ws == actualws)
+        {
+            setborder(c->win, 0);
+            XMoveResizeWindow(dpy, c->win, m->x, m->y, m->w, m->h);
+            XRaiseWindow(dpy, c->win);
+            XFlush(dpy);
+        }
     }
     else if(!fullscreen && c->isfullscreen)
     {
         XDeleteProperty(dpy, c->win, wmstate);
         c->isfullscreen = 0;
 
-        setborder(c->win, BRDPIX);
+        assignfocus(m);
 
         if(mode == MONOCLE) monocleinmon(m);
         if(mode == TILE) tileinmon(m);
         XFlush(dpy);
+    }else if(fullscreen && c->isfullscreen)
+    {
+        if(c->ws == actualws)
+        {
+            setborder(c->win, 0);
+            XMoveResizeWindow(dpy, c->win, m->x, m->y, m->w, m->h);
+            XRaiseWindow(dpy, c->win);
+            XFlush(dpy);
+        }
     }
 }
 
@@ -812,15 +843,10 @@ void manage(XEvent ev)
         case ClientMessage:
             XClientMessageEvent *cm = &ev.xclient;
 
-            fprintf(stderr, "CM win=0x%lx msg=%lu l0=%ld l1=%lu l2=%lu\n",
-                    cm->window, cm->message_type, cm->data.l[0], cm->data.l[1], cm->data.l[2]);
-
             char *mname = XGetAtomName(dpy, cm->message_type);
             char *a1name = (cm->data.l[1]) ? XGetAtomName(dpy, (Atom)cm->data.l[1]) : NULL;
             char *a2name = (cm->data.l[2]) ? XGetAtomName(dpy, (Atom)cm->data.l[2]) : NULL;
-            fprintf(stderr, "CM win=0x%lx msg=%s(%lu) l0=%ld l1=%s l2=%s\n",
-                    cm->window, mname ? mname : "?", cm->message_type,
-                    cm->data.l[0], a1name ? a1name : "-", a2name ? a2name : "-");
+
             if (mname) XFree(mname);
             if (a1name) XFree(a1name);
             if (a2name) XFree(a2name);
@@ -840,8 +866,6 @@ void manage(XEvent ev)
                         if (top != None) c = wintoclient(top);
                     }
                     if (!c) break;
-
-                    fprintf(stderr, "fullscreen action=%ld win=0x%lx\n", action, c->win);
 
                     if      (action == 0) setfullscreen(c, 0);
                     else if (action == 1) setfullscreen(c, 1);
@@ -898,24 +922,31 @@ void manage(XEvent ev)
                     updateselmon();
                     insertclient(clients, &clientlen, ev.xmap.window);
 
-                    for(unsigned int i = 0; i < clientlen; i++)
+                    Window focuswin = getfocusedwindow();
+                    
+                    bool found = false;
+                    struct client locclient[MAXENTRY];
+                    unsigned int locclientlen = 0;
+                    clientinmon(locclient, &locclientlen, selmon);
+
+                    for(unsigned int i = 0; i < locclientlen; i++)
                     {
-                        if(clients[i].win == ev.xmap.window)
+                        if(locclient[i].isfullscreen)
                         {
-                            clients[i].actualmon = selmon;
+                            found = true;
                             break;
                         }
                     }
 
-                    Window focuswin = getfocusedwindow();
-                    setborder(focuswin, 0);
-
-                    XSetInputFocus(dpy, ev.xmap.window, RevertToPointerRoot, CurrentTime);
-                    setborder(ev.xmap.window, BRDPIX);
+                    if(!found)
+                    {
+                        setborder(focuswin, 0);
+                        XSetInputFocus(dpy, ev.xmap.window, RevertToPointerRoot, CurrentTime);
+                        setborder(ev.xmap.window, BRDPIX);
+                    }
 
                     if (mode == TILE ) tileinmon(selmon);
                     else if (mode == MONOCLE) monocleinmon(selmon);
-
                 }
             }
             break;
@@ -1194,6 +1225,9 @@ int main(void)
 
                 XSetInputFocus(dpy, ev.xbutton.subwindow, RevertToPointerRoot, CurrentTime);
                 setborder(ev.xbutton.subwindow, BRDPIX);
+                
+                if(mode == MONOCLE) monocle(NULL);
+                if(mode == TILE) tile(NULL);
             }
         }
 
