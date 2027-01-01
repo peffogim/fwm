@@ -159,8 +159,10 @@ static void updateclist(void)
     Window list[MAXENTRY];
     unsigned int n = 0;
 
-    for(unsigned int i = 0; i < clientlen && n < MAXENTRY; i++) {
-        if(clients[i].win != None) {
+    for(unsigned int i = 0; i < clientlen && n < MAXENTRY; i++) 
+    {
+        if(clients[i].win != None) 
+        {
             list[n++] = clients[i].win;
         }
     }
@@ -194,10 +196,14 @@ static void updatenumlockmask(void)
     if (!modmap) return;
 
     KeyCode numlock = XKeysymToKeycode(dpy, XK_Num_Lock);
-    if (numlock != 0) {
-        for (int i = 0; i < 8; i++) {
-            for (int j = 0; j < modmap->max_keypermod; j++) {
-                if (modmap->modifiermap[i * modmap->max_keypermod + j] == numlock) {
+    if(numlock != 0) 
+    {
+        for(int i = 0; i < 8; i++) 
+        {
+            for(int j = 0; j < modmap->max_keypermod; j++)
+            {
+                if(modmap->modifiermap[i * modmap->max_keypermod + j] == numlock) 
+                {
                     numlockmask = (1u << i);
                 }
             }
