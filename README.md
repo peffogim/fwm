@@ -9,8 +9,8 @@ A minimal, hackable window manager.
 - **Layouts:** Supports `tiling` and `monocle` modes
 - **Multi-monitor:** Handled via Xinerama
 - **Workspaces**
+- **EWMH** fullscreen
 
 ## Not Features
 
-- **EWMH**
 - **Floating Mode**
