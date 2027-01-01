@@ -26,6 +26,8 @@ Atom netdesktopnames;
 
 Atom typeprop;
 Atom dockatom;
+Atom netstrutpartial;
+Atom netstrut;
 
 Window wmcheckwin;
 
@@ -137,14 +139,15 @@ static bool isdock(Window win)
 {
     if(win == None) return false;
 
-    Atom actual_type;
-    int actual_format;
-    unsigned long nitems, bytes_after;
+    Atom actualtype;
+    int actualformat;
+    unsigned long nitems, bytesafter;
     unsigned char *prop = NULL;
 
     if(XGetWindowProperty(dpy, win, typeprop, 0, 1, False, XA_ATOM,
-                           &actual_type, &actual_format, &nitems, &bytes_after,
-                           &prop) == Success && prop) {
+                           &actualtype, &actualformat, &nitems, &bytesafter,
+                           &prop) == Success && prop)
+    {
         Atom wtype = *(Atom *)prop;
         XFree(prop);
         if(wtype == dockatom) return true;
@@ -193,7 +196,7 @@ static void updatenumlockmask(void)
 {
     numlockmask = 0;
     XModifierKeymap *modmap = XGetModifierMapping(dpy);
-    if (!modmap) return;
+    if(!modmap) return;
 
     KeyCode numlock = XKeysymToKeycode(dpy, XK_Num_Lock);
     if(numlock != 0) 
@@ -289,9 +292,9 @@ static bool wininmon(Window win, struct monit mon)
     if(win == None || win == PointerRoot) return false;
 
     int x, y;
-    unsigned int w, h, border_width = 0, depth = 0;
-    
-    if(!XGetGeometry(dpy, win, &root, &x, &y, &w, &h, &border_width, &depth)) return false;
+    unsigned int w, h, borderwidth = 0, depth = 0;
+
+    if(!XGetGeometry(dpy, win, &root, &x, &y, &w, &h, &borderwidth, &depth)) return false;
 
     int tempx = x + (int)(w / 2);
     int tempy = y + (int)(h / 2);
@@ -306,34 +309,34 @@ static void updatestruts(void)
         mon[i].left = mon[i].right = mon[i].top = mon[i].bottom = 0;
     }
 
-    Atom strut_partial = XInternAtom(dpy, "_NET_WM_STRUT_PARTIAL", False);
-    Atom strut_legacy  = XInternAtom(dpy, "_NET_WM_STRUT", False);
-
     Window root = DefaultRootWindow(dpy);
-    Window root_ret, parent_ret, *wins = NULL;
+    Window rootret, parentret, *wins = NULL;
     unsigned int n = 0;
 
-    if(!XQueryTree(dpy, root, &root_ret, &parent_ret, &wins, &n)) return;
+    if(!XQueryTree(dpy, root, &rootret, &parentret, &wins, &n)) return;
 
     for(unsigned int i = 0; i < n; i++) 
     {
-        Atom actual_type;
-        int actual_format;
-        unsigned long nitems, bytes_after;
+        Atom actualtype;
+        int actualformat;
+        unsigned long nitems, bytesafter;
         unsigned char *prop = NULL;
 
-        int res = XGetWindowProperty(dpy, wins[i], strut_partial, 0, 12, False, XA_CARDINAL,
-                                     &actual_type, &actual_format, &nitems, &bytes_after, &prop);
-        if(res != Success || !prop || nitems < 4) 
+        int res = XGetWindowProperty(dpy, wins[i], netstrutpartial, 0, 12, False, XA_CARDINAL,
+                &actualtype, &actualformat, &nitems, &bytesafter, &prop);
+        if(res != Success || !prop || nitems < 4)
         {
-            if(prop) { XFree(prop); prop = NULL; }
-            res = XGetWindowProperty(dpy, wins[i], strut_legacy, 0, 4, False, XA_CARDINAL,
-                                     &actual_type, &actual_format, &nitems, &bytes_after, &prop);
+            if(prop)
+            {
+                XFree(prop);
+                prop = NULL;
+            }
+            res = XGetWindowProperty(dpy, wins[i], netstrut, 0, 4, False, XA_CARDINAL,
+                    &actualtype, &actualformat, &nitems, &bytesafter, &prop);
         }
 
         if(res == Success && prop && nitems >= 4) 
         {
-            long *s = (long *)prop;
             struct monit *m = &mon[0];
             for(unsigned int j = 0; j < monlen; j++) 
             {
@@ -344,16 +347,31 @@ static void updatestruts(void)
                 }
             }
 
-            if(s[0] > m->left)   m->left   = (int)s[0];
-            if(s[1] > m->right)  m->right  = (int)s[1];
-            if(s[2] > m->top)    m->top    = (int)s[2];
-            if(s[3] > m->bottom) m->bottom = (int)s[3];
+                int scr = DefaultScreen(dpy);
+                int sw  = DisplayWidth(dpy, scr);
+                int sh  = DisplayHeight(dpy, scr);
+
+                long *s = (long *)prop;
+                int left   = (int)s[0] - m->x;
+                int right  = (int)s[1] - (sw - (m->x + (int)m->w));
+                int top    = (int)s[2] - m->y;
+                int bottom = (int)s[3] - (sh - (m->y + (int)m->h));
+
+                if (left   < 0) left   = 0;
+                if (right  < 0) right  = 0;
+                if (top    < 0) top    = 0;
+                if (bottom < 0) bottom = 0;
+
+                m->left = left;
+                m->right = right;
+                m->top = top;
+                m->bottom = bottom;
         }
 
-        if (prop) XFree(prop);
+        if(prop) XFree(prop);
     }
 
-    if (wins) XFree(wins);
+    if(wins) XFree(wins);
 }
 
 static void updateselmon(void)
@@ -371,8 +389,8 @@ static void updateselmon(void)
 
 static void getmonitor(struct monit list[], unsigned int *listlen)
 {
-    int event_base, error_base;
-    if(XineramaQueryExtension(dpy, &event_base, &error_base) && XineramaIsActive(dpy)) 
+    int eventbase, errorbase;
+    if(XineramaQueryExtension(dpy, &eventbase, &errorbase) && XineramaIsActive(dpy)) 
     {
         int count = 0;
         XineramaScreenInfo *screens = XineramaQueryScreens(dpy, &count);
@@ -392,7 +410,8 @@ static void getmonitor(struct monit list[], unsigned int *listlen)
     }
 }
 
-static int handlexerror(Display *d, XErrorEvent *e) {
+static int handlexerror(Display *d, XErrorEvent *e)
+{
     if(e->error_code == BadWindow) return 0;
     char buf[128];
     XGetErrorText(d, e->error_code, buf, sizeof(buf));
@@ -408,12 +427,12 @@ static void defrag(struct client cls[MAXENTRY], unsigned int *clslen)
     unsigned int limit = (*clslen < MAXENTRY) ? *clslen : MAXENTRY;
     unsigned int writeidx = 0;
 
-    for (unsigned int i = 0; i < limit; i++) 
+    for(unsigned int i = 0; i < limit; i++) 
     {
         if(cls[i].win != None) cls[writeidx++] = cls[i];
     }
 
-    for (unsigned int i = writeidx; i < MAXENTRY; i++) cls[i].win = None;
+    for(unsigned int i = writeidx; i < MAXENTRY; i++) cls[i].win = None;
 
     *clslen = writeidx;
 
@@ -636,28 +655,21 @@ void resize(struct args *arg)
 static void scan(struct client cls[MAXENTRY], unsigned int *clslen)
 {
     Window root = DefaultRootWindow(dpy);
-    Window root_return, parent_return, *wins = NULL;
+    Window rootreturn, parentreturn, *wins = NULL;
 
     unsigned int n = 0;
     unsigned int len = 0;
 
-    XQueryTree(dpy, root, &root_return, &parent_return, &wins, &n);
+    XQueryTree(dpy, root, &rootreturn, &parentreturn, &wins, &n);
 
     for(unsigned int i = 0; i < n && len < MAXENTRY; i++) 
     {
         XWindowAttributes a;
         if(XGetWindowAttributes(dpy, wins[i], &a) &&
                 !a.override_redirect && a.class == InputOutput &&
-                a.map_state == IsViewable
+                a.map_state == IsViewable && !isdock(wins[i])
           )
         {
-            if (isdock(ev.xmap.window))
-            {
-                adddockwin(ev.xmap.window);
-                updatestruts();
-                break;
-            }
-
             // default: se il centro non cade in nessun monitor
             cls[len].actualmon = &mon[0];
             cls[len].ws = actualws;
@@ -769,7 +781,8 @@ void moveclient(struct args *arg)
             clients[i].win = locclient[oldidx].win;
             clients[i].isfullscreen = locclient[oldidx].isfullscreen;
 
-        }else if(clients[i].win == locclient[oldidx].win)
+        }
+        else if(clients[i].win == locclient[oldidx].win)
         {
             clients[i].win = locclient[newidx].win;
             clients[i].isfullscreen = locclient[newidx].isfullscreen;
@@ -835,7 +848,7 @@ void spawn(struct args *arg)
 
 static bool isclient(Window w)
 {
-    for (unsigned int i = 0; i < clientlen; i++)
+    for(unsigned int i = 0; i < clientlen; i++)
     {
         if(clients[i].win == w) return true;
     }
@@ -853,7 +866,7 @@ static void arrange(void)
 
 static bool isvisible(Window w)
 {
-    for (unsigned int i = 0; i < clientlen; i++)
+    for(unsigned int i = 0; i < clientlen; i++)
     {
         if(clients[i].win == w) return clients[i].ws == actualws;
     }
@@ -881,18 +894,7 @@ static void assignfocus(struct monit *mon)
     if(locclientlen > 0)
     {
         selmon = mon;
-        Window w = locclient[0].win;
-
-        for(unsigned int i = 0; i < locclientlen; i++)
-        {
-            if(locclient[i].isfullscreen)
-            {
-                w = locclient[i].win;
-                break;
-            }
-        }
-
-        focus(w);
+        focus(locclient[0].win);
         return;
     }
 
@@ -931,8 +933,6 @@ void changews(struct args *arg)
     actualws = arg->step;
 
     updatecurrws();
-
-    setborder(selwin, 0);
 
     hidews();
     reassignfocus(selmon);
@@ -1031,7 +1031,8 @@ void setfullscreen(struct client *c, int fullscreen)
         if(mode == MONOCLE) monocleinmon(m);
         if(mode == TILE) tileinmon(m);
         XFlush(dpy);
-    }else if(fullscreen && c->isfullscreen)
+    }
+    else if(fullscreen && c->isfullscreen)
     {
         if(c->ws == actualws)
         {
@@ -1084,15 +1085,16 @@ void manage(XEvent ev)
                     long action = cm->data.l[0]; /* 0=remove, 1=add, 2=toggle */
 
                     struct client *c = wintoclient(cm->window);
-                    if(!c) {
+                    if(!c)
+                    {
                         Window top = toplevelof(cm->window);
                         if(top != None) c = wintoclient(top);
                     }
                     if(!c) break;
 
-                    if      (action == 0) setfullscreen(c, 0);
-                    else if (action == 1) setfullscreen(c, 1);
-                    else if (action == 2) setfullscreen(c, !c->isfullscreen);
+                    if(action == 0) setfullscreen(c, 0);
+                    else if(action == 1) setfullscreen(c, 1);
+                    else if(action == 2) setfullscreen(c, !c->isfullscreen);
                 }
             }
             break;
@@ -1142,7 +1144,7 @@ void manage(XEvent ev)
                         wa.class == InputOutput &&
                         wa.map_state == IsViewable)
                 {
-                    if (isdock(ev.xmap.window))
+                    if(isdock(ev.xmap.window))
                     {
                         adddockwin(ev.xmap.window);
                         updatestruts();
@@ -1258,6 +1260,8 @@ int main(void)
 
     typeprop = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE", False);
     dockatom = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_DOCK", False);
+    netstrutpartial = XInternAtom(dpy, "_NET_WM_STRUT_PARTIAL", False);
+    netstrut = XInternAtom(dpy, "_NET_WM_STRUT", False);
 
 
     Window root = DefaultRootWindow(dpy);
@@ -1445,10 +1449,10 @@ int main(void)
 
     for(int i = 0; i < kblen; i++) 
     {
-        unsigned int base_mask = CLEANMASK(keybs[i].mask);
+        unsigned int basemask = CLEANMASK(keybs[i].mask);
         for(size_t m = 0; m < sizeof(modifiers) / sizeof(modifiers[0]); m++) 
         {
-            XGrabKey(dpy, keybs[i].keycode, base_mask | modifiers[m],
+            XGrabKey(dpy, keybs[i].keycode, basemask | modifiers[m],
                     root, True, GrabModeAsync, GrabModeAsync);
         }
     }
