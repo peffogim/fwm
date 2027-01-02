@@ -1,4 +1,5 @@
-<img src="picture/fwm-logo.svg" width="128" alt="fwm"> # finesse
+<img src="picture/fwm-logo.svg" width="128" alt="fwm"> 
+# finesse
 
 ![preview of finesse window manager](picture/preview2.png)
 
